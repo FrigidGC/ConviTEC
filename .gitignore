@@ -1,0 +1,17 @@
+out/
+bin/
+obj/
+.vs/
+.vscode/
+.idea/
+*.dll
+*.exe
+*.pdb
+*.runtimeconfig.json
+.DS_Store
+Thumbs.db
+
+# Referencias locales de planificación (no subir al repo)
+PLAN_PROYECTO.md
+Plan_Trabajo_ConviTEC.pdf
+Proyecto 2 ConviTEC.pdf
