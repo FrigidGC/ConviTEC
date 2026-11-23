@@ -41,16 +41,19 @@ public class SedeConfig
             }
             else continue;
 
-            if (clave == "--sede") sede = valor.ToUpperInvariant();
-            else if (clave == "--puerto") puerto = ParsePuerto(valor, "HTTP");
-            else if (clave == "--rabbithost") rabbitHost = valor;
-            else if (clave == "--rabbitpuerto") rabbitPuerto = ParsePuerto(valor, "RabbitMQ");
-            else if (clave == "--nombresede") nombre = valor;
-            else if (clave == "--ubicacion") ubicacion = valor;
-            else if (clave == "--datadir") dataDir = valor;
+            switch (clave)
+            {
+                case "--sede": sede = valor.ToUpperInvariant(); break;
+                case "--puerto": puerto = ParsePuerto(valor, "HTTP"); break;
+                case "--rabbithost": rabbitHost = valor; break;
+                case "--rabbitpuerto": rabbitPuerto = ParsePuerto(valor, "RabbitMQ"); break;
+                case "--nombresede": nombre = valor; break;
+                case "--ubicacion": ubicacion = valor; break;
+                case "--datadir": dataDir = valor; break;
+            }
         }
 
-        (string nombreDefecto, int puertoDefecto) = sede switch
+        (string nombreBase, int puertoBase) = sede switch
         {
             "LIB" => ("Liberia (Sede)", 5001),
             "ALA" => ("Alajuela (Sede)", 5002),
@@ -59,13 +62,13 @@ public class SedeConfig
             _ => throw new ArgumentException($"Sede inválida '{sede}'. Use: LIB, ALA, SJO o LIM.")
         };
 
-        string nombreFinal = string.IsNullOrWhiteSpace(nombre) ? nombreDefecto : nombre;
+        string nombreFinal = string.IsNullOrWhiteSpace(nombre) ? nombreBase : nombre;
         return new SedeConfig
         {
             CodigoSede = sede,
             NombreSede = nombreFinal,
             UbicacionGrafo = string.IsNullOrWhiteSpace(ubicacion) ? nombreFinal : ubicacion,
-            PuertoHttp = puerto ?? puertoDefecto,
+            PuertoHttp = puerto ?? puertoBase,
             RabbitHost = rabbitHost,
             RabbitPuerto = rabbitPuerto,
             RutaDatosSede = Path.Combine(dataDir, $"sede_{sede}"),
@@ -155,23 +158,14 @@ public class Pedido
 
     public string[] SedesParticipantes()
     {
-        string[] temp = new string[Detalles.Length];
-        int n = 0;
+        var sedes = new ArregloDinamico<string>();
         for (int i = 0; i < Detalles.Length; i++)
         {
-            string sede = Detalles[i]?.SedeProveedora ?? "";
-            if (string.IsNullOrWhiteSpace(sede)) continue;
-
-            bool existe = false;
-            for (int j = 0; j < n; j++)
-                if (temp[j] == sede) { existe = true; break; }
-
-            if (!existe) temp[n++] = sede;
+            string s = Detalles[i]?.SedeProveedora ?? "";
+            if (!string.IsNullOrWhiteSpace(s) && sedes.IndiceDe(x => x == s) < 0)
+                sedes.Agregar(s);
         }
-
-        string[] res = new string[n];
-        for (int i = 0; i < n; i++) res[i] = temp[i];
-        return res;
+        return sedes.AArreglo();
     }
 }
 

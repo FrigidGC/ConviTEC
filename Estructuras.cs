@@ -9,8 +9,7 @@ public class ArregloDinamico<T>
 
     public ArregloDinamico(int capacidadInicial = 8)
     {
-        if (capacidadInicial < 1) capacidadInicial = 8;
-        _datos = new T[capacidadInicial];
+        _datos = new T[capacidadInicial < 1 ? 8 : capacidadInicial];
     }
 
     public int Cantidad => _cantidad;
@@ -18,16 +17,8 @@ public class ArregloDinamico<T>
 
     public T this[int indice]
     {
-        get
-        {
-            ValidarIndice(indice);
-            return _datos[indice];
-        }
-        set
-        {
-            ValidarIndice(indice);
-            _datos[indice] = value;
-        }
+        get => _datos[ValidarIndice(indice)];
+        set => _datos[ValidarIndice(indice)] = value;
     }
 
     public void Agregar(T item)
@@ -75,11 +66,10 @@ public class ArregloDinamico<T>
         return copia;
     }
 
-    private void ValidarIndice(int indice)
-    {
-        if (indice < 0 || indice >= _cantidad)
-            throw new IndexOutOfRangeException($"Índice fuera de rango: {indice} (cantidad: {_cantidad}).");
-    }
+    private int ValidarIndice(int indice) =>
+        indice >= 0 && indice < _cantidad
+            ? indice
+            : throw new IndexOutOfRangeException($"Índice fuera de rango: {indice}.");
 }
 
 public class ListaDoblementeEnlazada<T>
@@ -89,7 +79,6 @@ public class ListaDoblementeEnlazada<T>
         public T Valor;
         public Nodo? Anterior;
         public Nodo? Siguiente;
-
         public Nodo(T valor) => Valor = valor;
     }
 
@@ -103,10 +92,7 @@ public class ListaDoblementeEnlazada<T>
     public void AgregarInicio(T valor)
     {
         var nuevo = new Nodo(valor);
-        if (_cabeza == null)
-        {
-            _cabeza = _cola = nuevo;
-        }
+        if (_cabeza == null) _cabeza = _cola = nuevo;
         else
         {
             nuevo.Siguiente = _cabeza;
@@ -119,10 +105,7 @@ public class ListaDoblementeEnlazada<T>
     public void AgregarFinal(T valor)
     {
         var nuevo = new Nodo(valor);
-        if (_cola == null)
-        {
-            _cabeza = _cola = nuevo;
-        }
+        if (_cola == null) _cabeza = _cola = nuevo;
         else
         {
             nuevo.Anterior = _cola;
@@ -209,17 +192,8 @@ public class Cola<T>
     public bool EstaVacia => _elementos.EstaVacia;
 
     public void Encolar(T item) => _elementos.AgregarFinal(item);
-
-    public T Desencolar() =>
-        _elementos.EstaVacia
-            ? throw new InvalidOperationException("La cola está vacía.")
-            : _elementos.QuitarPrimero();
-
-    public T VerFrente() =>
-        _elementos.EstaVacia
-            ? throw new InvalidOperationException("La cola está vacía.")
-            : _elementos.ObtenerPrimero();
-
+    public T Desencolar() => _elementos.QuitarPrimero();
+    public T VerFrente() => _elementos.ObtenerPrimero();
     public bool Eliminar(Func<T, bool> criterio) => _elementos.Eliminar(criterio);
     public void Limpiar() => _elementos.Limpiar();
     public T[] AArreglo() => _elementos.AArreglo();
