@@ -31,6 +31,6 @@ public static class Program
 
     private static void ImprimirUso()
     {
-        Console.WriteLine("Uso: ./run.sh [--sede=LIB|ALA|SJO|LIM] [--puerto=5001] [--rabbitHost=localhost] [--rabbitPuerto=5672] [--dataDir=data]");
+        Console.WriteLine("Uso: ./run.sh [--sede=LIB|ALA|SJO|LIM] [--puerto=5001] [--rabbitHost=localhost] [--rabbitPuerto=5672] [--rabbitUser=guest] [--rabbitPass=guest] [--dataDir=data]");
     }
 }

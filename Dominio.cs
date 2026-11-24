@@ -13,12 +13,14 @@ public class SedeConfig
     public int PuertoHttp { get; init; } = 5003;
     public string RabbitHost { get; init; } = "localhost";
     public int RabbitPuerto { get; init; } = 5672;
+    public string RabbitUsuario { get; init; } = "guest";
+    public string RabbitClave { get; init; } = "guest";
     public string RutaDatosSede { get; init; } = Path.Combine("data", "sede_SJO");
     public string RutaRutasJson { get; init; } = Path.Combine("data", "rutas.json");
 
     public static SedeConfig DesdeArgs(string[] args)
     {
-        string sede = "SJO", rabbitHost = "localhost", dataDir = "data";
+        string sede = "SJO", rabbitHost = "localhost", rabbitUser = "guest", rabbitPass = "guest", dataDir = "data";
         string? nombre = null, ubicacion = null;
         int? puerto = null;
         int rabbitPuerto = 5672;
@@ -47,6 +49,8 @@ public class SedeConfig
                 case "--puerto": puerto = ParsePuerto(valor, "HTTP"); break;
                 case "--rabbithost": rabbitHost = valor; break;
                 case "--rabbitpuerto": rabbitPuerto = ParsePuerto(valor, "RabbitMQ"); break;
+                case "--rabbituser": rabbitUser = valor; break;
+                case "--rabbitpass": rabbitPass = valor; break;
                 case "--nombresede": nombre = valor; break;
                 case "--ubicacion": ubicacion = valor; break;
                 case "--datadir": dataDir = valor; break;
@@ -71,6 +75,8 @@ public class SedeConfig
             PuertoHttp = puerto ?? puertoBase,
             RabbitHost = rabbitHost,
             RabbitPuerto = rabbitPuerto,
+            RabbitUsuario = rabbitUser,
+            RabbitClave = rabbitPass,
             RutaDatosSede = Path.Combine(dataDir, $"sede_{sede}"),
             RutaRutasJson = Path.Combine(dataDir, "rutas.json")
         };
