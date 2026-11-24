@@ -91,6 +91,8 @@ public class ArbolAVL<TValue>
         _cantidad = 0;
     }
 
+    public bool EstaBalanceado() => VerificarInvariante(_raiz, null, null);
+
     private NodoAVL<TValue> Insertar(NodoAVL<TValue>? nodo, string clave, TValue valor)
     {
         if (nodo == null)
@@ -109,8 +111,71 @@ public class ArbolAVL<TValue>
         }
 
         ActualizarAltura(nodo);
+        return Balancear(nodo);
+    }
+
+    private static NodoAVL<TValue> Balancear(NodoAVL<TValue> nodo)
+    {
+        int fe = FactorEquilibrio(nodo);
+
+        if (fe > 1)
+        {
+            if (FactorEquilibrio(nodo.Izquierdo) < 0)
+                nodo.Izquierdo = RotarIzquierda(nodo.Izquierdo!);
+            return RotarDerecha(nodo);
+        }
+
+        if (fe < -1)
+        {
+            if (FactorEquilibrio(nodo.Derecho) > 0)
+                nodo.Derecho = RotarDerecha(nodo.Derecho!);
+            return RotarIzquierda(nodo);
+        }
+
         return nodo;
     }
+
+    private static NodoAVL<TValue> RotarDerecha(NodoAVL<TValue> y)
+    {
+        NodoAVL<TValue> x = y.Izquierdo!;
+        NodoAVL<TValue>? t2 = x.Derecho;
+
+        x.Derecho = y;
+        y.Izquierdo = t2;
+
+        ActualizarAltura(y);
+        ActualizarAltura(x);
+        return x;
+    }
+
+    private static NodoAVL<TValue> RotarIzquierda(NodoAVL<TValue> x)
+    {
+        NodoAVL<TValue> y = x.Derecho!;
+        NodoAVL<TValue>? t2 = y.Izquierdo;
+
+        y.Izquierdo = x;
+        x.Derecho = t2;
+
+        ActualizarAltura(x);
+        ActualizarAltura(y);
+        return y;
+    }
+
+    private static bool VerificarInvariante(NodoAVL<TValue>? nodo, string? minClave, string? maxClave)
+    {
+        if (nodo == null) return true;
+        if (minClave != null && Comparar(nodo.Clave, minClave) <= 0) return false;
+        if (maxClave != null && Comparar(nodo.Clave, maxClave) >= 0) return false;
+
+        int esperada = 1 + Math.Max(AlturaDe(nodo.Izquierdo), AlturaDe(nodo.Derecho));
+        if (nodo.Altura != esperada || Math.Abs(FactorEquilibrio(nodo)) > 1) return false;
+
+        return VerificarInvariante(nodo.Izquierdo, minClave, nodo.Clave) &&
+               VerificarInvariante(nodo.Derecho, nodo.Clave, maxClave);
+    }
+
+    private static int FactorEquilibrio(NodoAVL<TValue>? n) =>
+        n == null ? 0 : AlturaDe(n.Izquierdo) - AlturaDe(n.Derecho);
 
     private static void InOrden(NodoAVL<TValue>? n, TValue[] res, ref int i)
     {
