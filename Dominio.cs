@@ -164,11 +164,14 @@ public class Pedido
 
     public string[] SedesParticipantes()
     {
-        var sedes = new ArregloDinamico<string>();
+        var sedes = new ArregloDinamico<string>(4);
         for (int i = 0; i < Detalles.Length; i++)
         {
-            string s = Detalles[i]?.SedeProveedora ?? "";
-            if (!string.IsNullOrWhiteSpace(s) && sedes.IndiceDe(x => x == s) < 0)
+            string? raw = Detalles[i]?.SedeProveedora;
+            if (string.IsNullOrWhiteSpace(raw)) continue;
+
+            string s = raw.Trim().ToUpperInvariant();
+            if (sedes.IndiceDe(x => x == s) < 0)
                 sedes.Agregar(s);
         }
         return sedes.AArreglo();

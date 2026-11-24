@@ -60,6 +60,7 @@ public class ArbolAVL<TValue>
 
     public TValue[] RecorridoInOrden()
     {
+        if (_cantidad == 0) return Array.Empty<TValue>();
         var res = new TValue[_cantidad];
         int i = 0;
         InOrden(_raiz, res, ref i);
@@ -68,6 +69,7 @@ public class ArbolAVL<TValue>
 
     public TValue[] RecorridoPreOrden()
     {
+        if (_cantidad == 0) return Array.Empty<TValue>();
         var res = new TValue[_cantidad];
         int i = 0;
         PreOrden(_raiz, res, ref i);
@@ -76,6 +78,7 @@ public class ArbolAVL<TValue>
 
     public TValue[] RecorridoPostOrden()
     {
+        if (_cantidad == 0) return Array.Empty<TValue>();
         var res = new TValue[_cantidad];
         int i = 0;
         PostOrden(_raiz, res, ref i);

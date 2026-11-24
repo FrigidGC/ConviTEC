@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.IO;
 using System.Net.Sockets;
 using System.Text;
@@ -16,7 +17,7 @@ public static class TopologiaRabbit
     public static string[] ObtenerCodigosSedes()
     {
         var copia = new string[_sedes.Length];
-        for (int i = 0; i < _sedes.Length; i++) copia[i] = _sedes[i];
+        Array.Copy(_sedes, copia, _sedes.Length);
         return copia;
     }
 
@@ -50,7 +51,7 @@ public class SobreMensaje
 
     public string AJson()
     {
-        var sb = new StringBuilder(256);
+        var sb = new StringBuilder(192 + (Contenido?.Length ?? 0));
         sb.Append('{');
         EscribirCampo(sb, "idMensaje", IdMensaje, true);
         EscribirCampo(sb, "idCorrelacion", IdCorrelacion, false);
@@ -149,7 +150,25 @@ public class SobreMensaje
         if (i >= s.Length || s[i] != '"') return false;
         i++;
 
-        var sb = new StringBuilder();
+        int inicio = i;
+        while (i < s.Length)
+        {
+            char c = s[i];
+            if (c == '"')
+            {
+                resultado = s.Substring(inicio, i - inicio);
+                i++;
+                return true;
+            }
+            if (c == '\\') break;
+            i++;
+        }
+
+        if (i >= s.Length) return false;
+
+        var sb = new StringBuilder(32);
+        if (i > inicio) sb.Append(s, inicio, i - inicio);
+
         while (i < s.Length)
         {
             char c = s[i++];
@@ -177,7 +196,7 @@ public class SobreMensaje
                 case 't': sb.Append('\t'); break;
                 case 'u':
                     if (i + 4 > s.Length) return false;
-                    if (!int.TryParse(s.Substring(i, 4), System.Globalization.NumberStyles.HexNumber, null, out int code))
+                    if (!int.TryParse(s.Substring(i, 4), NumberStyles.HexNumber, null, out int code))
                         return false;
                     sb.Append((char)code);
                     i += 4;
@@ -200,6 +219,9 @@ public sealed class GestorConexionRabbitMQ : IDisposable
 
     private const ushort CanalControl = 1;
     private const ushort CanalPublicacion = 2;
+
+    private static readonly byte[] _cabeceraAmqp = { (byte)'A', (byte)'M', (byte)'Q', (byte)'P', 0, 0, 9, 1 };
+    private static readonly byte[] _tramaHeartbeat = { FrameHeartbeat, 0, 0, 0, 0, 0, 0, FrameEnd };
 
     private readonly SedeConfig _config;
     private readonly object _escrituraLock = new();
@@ -226,12 +248,12 @@ public sealed class GestorConexionRabbitMQ : IDisposable
     {
         Desconectar();
         _cerrando = false;
+        int espera = timeoutMs < 250 ? 250 : timeoutMs;
 
         try
         {
             var cliente = new TcpClient();
-            var tareaConexion = cliente.ConnectAsync(_config.RabbitHost, _config.RabbitPuerto);
-            if (!tareaConexion.Wait(timeoutMs < 250 ? 250 : timeoutMs) || !cliente.Connected)
+            if (!cliente.ConnectAsync(_config.RabbitHost, _config.RabbitPuerto).Wait(espera) || !cliente.Connected)
             {
                 cliente.Close();
                 UltimoError = $"Tiempo agotado conectando a RabbitMQ ({_config.RabbitHost}:{_config.RabbitPuerto}).";
@@ -240,18 +262,20 @@ public sealed class GestorConexionRabbitMQ : IDisposable
 
             cliente.NoDelay = true;
             var stream = cliente.GetStream();
-            stream.ReadTimeout = Timeout.Infinite;
+            stream.ReadTimeout = espera;
             stream.WriteTimeout = 5000;
 
             _tcp = cliente;
             _stream = stream;
 
-            NegociarConexionAmqp(stream);
-            AbrirCanal(stream, CanalControl);
-            AbrirCanal(stream, CanalPublicacion);
-            DeclararTopologiaCompleta(stream);
-            IniciarConsumoColaLocal(stream);
+            byte[] scratch = new byte[8];
+            NegociarConexionAmqp(stream, scratch);
+            AbrirCanal(stream, CanalControl, scratch);
+            AbrirCanal(stream, CanalPublicacion, scratch);
+            DeclararTopologiaCompleta(stream, scratch);
+            IniciarConsumoColaLocal(stream, scratch);
 
+            stream.ReadTimeout = Timeout.Infinite;
             _conectado = true;
             UltimoError = "";
 
@@ -298,14 +322,13 @@ public sealed class GestorConexionRabbitMQ : IDisposable
             {
                 lock (_escrituraLock)
                 {
-                    using var ms = new MemoryStream(32);
-                    EscribirUInt16(ms, 10);
-                    EscribirUInt16(ms, 50); // Connection.Close
-                    EscribirUInt16(ms, 200);
-                    EscribirShortStr(ms, "OK");
-                    EscribirUInt16(ms, 0);
-                    EscribirUInt16(ms, 0);
-                    EnviarFrameSinLock(_stream, FrameMethod, 0, ms.ToArray());
+                    EnviarMetodo(_stream, 0, 10, 50, ms =>
+                    {
+                        EscribirUInt16(ms, 200);
+                        EscribirShortStr(ms, "OK");
+                        EscribirUInt16(ms, 0);
+                        EscribirUInt16(ms, 0);
+                    });
                 }
             }
             catch { }
@@ -331,36 +354,41 @@ public sealed class GestorConexionRabbitMQ : IDisposable
 
         try
         {
+            using var paquete = new MemoryStream(cuerpo.Length + 128);
+
+            // 1. Basic.Publish (60, 40)
+            EscribirFrameMetodoEnBuffer(paquete, CanalPublicacion, 60, 40, ms =>
+            {
+                EscribirUInt16(ms, 0);
+                EscribirShortStr(ms, exchange);
+                EscribirShortStr(ms, routingKey);
+                ms.WriteByte(0);
+            });
+
+            // 2. Content Header
+            using (var msHeader = new MemoryStream(32))
+            {
+                EscribirUInt16(msHeader, 60);
+                EscribirUInt16(msHeader, 0);
+                EscribirUInt64(msHeader, (ulong)cuerpo.Length);
+                EscribirUInt16(msHeader, 0x8000);
+                EscribirShortStr(msHeader, "application/json");
+                EscribirFrameEnBuffer(paquete, FrameHeader, CanalPublicacion, msHeader.GetBuffer(), 0, (int)msHeader.Length);
+            }
+
+            // 3. Content Body (particionado según frameMax negociado)
+            int offset = 0;
+            while (offset < cuerpo.Length)
+            {
+                int tam = Math.Min(_maxTamanoCuerpo, cuerpo.Length - offset);
+                EscribirFrameEnBuffer(paquete, FrameBody, CanalPublicacion, cuerpo, offset, tam);
+                offset += tam;
+            }
+
             lock (_escrituraLock)
             {
-                using (var msMetodo = new MemoryStream(64))
-                {
-                    EscribirUInt16(msMetodo, 60);
-                    EscribirUInt16(msMetodo, 40); // Basic.Publish
-                    EscribirUInt16(msMetodo, 0);
-                    EscribirShortStr(msMetodo, exchange);
-                    EscribirShortStr(msMetodo, routingKey);
-                    msMetodo.WriteByte(0);
-                    EnviarFrameSinLock(stream, FrameMethod, CanalPublicacion, msMetodo.ToArray());
-                }
-
-                using (var msHeader = new MemoryStream(32))
-                {
-                    EscribirUInt16(msHeader, 60);
-                    EscribirUInt16(msHeader, 0);
-                    EscribirUInt64(msHeader, (ulong)cuerpo.Length);
-                    EscribirUInt16(msHeader, 0x8000); // content-type presente
-                    EscribirShortStr(msHeader, "application/json");
-                    EnviarFrameSinLock(stream, FrameHeader, CanalPublicacion, msHeader.ToArray());
-                }
-
-                int offset = 0;
-                while (offset < cuerpo.Length)
-                {
-                    int tam = Math.Min(_maxTamanoCuerpo, cuerpo.Length - offset);
-                    EnviarFrameTrozoSinLock(stream, FrameBody, CanalPublicacion, cuerpo, offset, tam);
-                    offset += tam;
-                }
+                stream.Write(paquete.GetBuffer(), 0, (int)paquete.Length);
+                stream.Flush();
             }
             return true;
         }
@@ -372,142 +400,124 @@ public sealed class GestorConexionRabbitMQ : IDisposable
         }
     }
 
-    private void NegociarConexionAmqp(NetworkStream stream)
+    private void NegociarConexionAmqp(NetworkStream stream, byte[] scratch)
     {
-        byte[] cabeceraProtocolo = { (byte)'A', (byte)'M', (byte)'Q', (byte)'P', 0, 0, 9, 1 };
-        stream.Write(cabeceraProtocolo, 0, cabeceraProtocolo.Length);
+        stream.Write(_cabeceraAmqp, 0, _cabeceraAmqp.Length);
         stream.Flush();
 
-        EsperarMetodo(stream, 0, 10, 10); // Connection.Start
+        EsperarMetodo(stream, 0, 10, 10, scratch); // Connection.Start
 
-        using (var ms = new MemoryStream(128))
+        EnviarMetodo(stream, 0, 10, 11, ms =>
         {
-            EscribirUInt16(ms, 10);
-            EscribirUInt16(ms, 11); // Connection.StartOk
-            EscribirUInt32(ms, 0);  // client-properties vacías
+            EscribirUInt32(ms, 0);
             EscribirShortStr(ms, "PLAIN");
             byte[] credenciales = Encoding.UTF8.GetBytes($"\0{_config.RabbitUsuario}\0{_config.RabbitClave}");
             EscribirUInt32(ms, (uint)credenciales.Length);
             ms.Write(credenciales, 0, credenciales.Length);
             EscribirShortStr(ms, "en_US");
-            EnviarFrameSinLock(stream, FrameMethod, 0, ms.ToArray());
-        }
+        });
 
-        byte[] tune = EsperarMetodo(stream, 0, 10, 30); // Connection.Tune
+        byte[] tune = EsperarMetodo(stream, 0, 10, 30, scratch); // Connection.Tune
         ushort srvCanales = LeerUInt16(tune, 4);
         uint srvFrameMax = LeerUInt32(tune, 6);
         ushort srvHeartbeat = LeerUInt16(tune, 10);
 
-        ushort canalesNegociados = srvCanales == 0 ? (ushort)8 : Math.Min(srvCanales, (ushort)8);
-        uint frameMaxNegociado = srvFrameMax == 0 ? 131072u : Math.Min(srvFrameMax, 131072u);
-        if (frameMaxNegociado < 4096u) frameMaxNegociado = srvFrameMax;
-        ushort heartbeatNegociado = srvHeartbeat == 0 ? (ushort)30 : Math.Min(srvHeartbeat, (ushort)30);
+        ushort canales = srvCanales == 0 ? (ushort)8 : Math.Min(srvCanales, (ushort)8);
+        uint frameMax = srvFrameMax == 0 ? 131072u : Math.Min(srvFrameMax, 131072u);
+        if (frameMax < 4096u) frameMax = srvFrameMax;
+        ushort heartbeat = srvHeartbeat == 0 ? (ushort)30 : Math.Min(srvHeartbeat, (ushort)30);
 
-        _maxTamanoCuerpo = (int)frameMaxNegociado - 8;
+        _maxTamanoCuerpo = (int)frameMax - 8;
 
-        using (var ms = new MemoryStream(32))
+        EnviarMetodo(stream, 0, 10, 31, ms =>
         {
-            EscribirUInt16(ms, 10);
-            EscribirUInt16(ms, 31); // Connection.TuneOk
-            EscribirUInt16(ms, canalesNegociados);
-            EscribirUInt32(ms, frameMaxNegociado);
-            EscribirUInt16(ms, heartbeatNegociado);
-            EnviarFrameSinLock(stream, FrameMethod, 0, ms.ToArray());
-        }
+            EscribirUInt16(ms, canales);
+            EscribirUInt32(ms, frameMax);
+            EscribirUInt16(ms, heartbeat);
+        });
 
-        using (var ms = new MemoryStream(32))
+        EnviarMetodo(stream, 0, 10, 40, ms =>
         {
-            EscribirUInt16(ms, 10);
-            EscribirUInt16(ms, 40); // Connection.Open
             EscribirShortStr(ms, "/");
             EscribirShortStr(ms, "");
             ms.WriteByte(0);
-            EnviarFrameSinLock(stream, FrameMethod, 0, ms.ToArray());
-        }
+        });
 
-        EsperarMetodo(stream, 0, 10, 41); // Connection.OpenOk
+        EsperarMetodo(stream, 0, 10, 41, scratch); // Connection.OpenOk
     }
 
-    private void AbrirCanal(NetworkStream stream, ushort canal)
+    private void AbrirCanal(NetworkStream stream, ushort canal, byte[] scratch)
     {
-        using var ms = new MemoryStream(16);
-        EscribirUInt16(ms, 20);
-        EscribirUInt16(ms, 10); // Channel.Open
-        EscribirShortStr(ms, "");
-        EnviarFrameSinLock(stream, FrameMethod, canal, ms.ToArray());
-        EsperarMetodo(stream, canal, 20, 11); // Channel.OpenOk
+        EnviarMetodo(stream, canal, 20, 10, ms => EscribirShortStr(ms, ""));
+        EsperarMetodo(stream, canal, 20, 11, scratch);
     }
 
-    private void DeclararTopologiaCompleta(NetworkStream stream)
+    private void DeclararTopologiaCompleta(NetworkStream stream, byte[] scratch)
     {
-        DeclararExchange(stream, TopologiaRabbit.ExchangeInventario, "fanout");
-        DeclararExchange(stream, TopologiaRabbit.ExchangeDirectoSedes, "direct");
+        DeclararExchange(stream, TopologiaRabbit.ExchangeInventario, "fanout", scratch);
+        DeclararExchange(stream, TopologiaRabbit.ExchangeDirectoSedes, "direct", scratch);
 
         string[] sedes = TopologiaRabbit.ObtenerCodigosSedes();
         for (int i = 0; i < sedes.Length; i++)
         {
             string codigo = sedes[i];
             string cola = TopologiaRabbit.ColaDeSede(codigo);
-            DeclararCola(stream, cola);
-            EnlazarCola(stream, cola, TopologiaRabbit.ExchangeInventario, "");
-            EnlazarCola(stream, cola, TopologiaRabbit.ExchangeDirectoSedes, codigo);
+            DeclararCola(stream, cola, scratch);
+            EnlazarCola(stream, cola, TopologiaRabbit.ExchangeInventario, "", scratch);
+            EnlazarCola(stream, cola, TopologiaRabbit.ExchangeDirectoSedes, codigo, scratch);
         }
     }
 
-    private void DeclararExchange(NetworkStream stream, string nombre, string tipo)
+    private void DeclararExchange(NetworkStream stream, string nombre, string tipo, byte[] scratch)
     {
-        using var ms = new MemoryStream(64);
-        EscribirUInt16(ms, 40);
-        EscribirUInt16(ms, 10); // Exchange.Declare
-        EscribirUInt16(ms, 0);
-        EscribirShortStr(ms, nombre);
-        EscribirShortStr(ms, tipo);
-        ms.WriteByte(0x02);     // durable = true
-        EscribirUInt32(ms, 0);  // arguments vacíos
-        EnviarFrameSinLock(stream, FrameMethod, CanalControl, ms.ToArray());
-        EsperarMetodo(stream, CanalControl, 40, 11);
+        EnviarMetodo(stream, CanalControl, 40, 10, ms =>
+        {
+            EscribirUInt16(ms, 0);
+            EscribirShortStr(ms, nombre);
+            EscribirShortStr(ms, tipo);
+            ms.WriteByte(0x02);
+            EscribirUInt32(ms, 0);
+        });
+        EsperarMetodo(stream, CanalControl, 40, 11, scratch);
     }
 
-    private void DeclararCola(NetworkStream stream, string cola)
+    private void DeclararCola(NetworkStream stream, string cola, byte[] scratch)
     {
-        using var ms = new MemoryStream(64);
-        EscribirUInt16(ms, 50);
-        EscribirUInt16(ms, 10); // Queue.Declare
-        EscribirUInt16(ms, 0);
-        EscribirShortStr(ms, cola);
-        ms.WriteByte(0x02);     // durable = true
-        EscribirUInt32(ms, 0);  // arguments vacíos
-        EnviarFrameSinLock(stream, FrameMethod, CanalControl, ms.ToArray());
-        EsperarMetodo(stream, CanalControl, 50, 11);
+        EnviarMetodo(stream, CanalControl, 50, 10, ms =>
+        {
+            EscribirUInt16(ms, 0);
+            EscribirShortStr(ms, cola);
+            ms.WriteByte(0x02);
+            EscribirUInt32(ms, 0);
+        });
+        EsperarMetodo(stream, CanalControl, 50, 11, scratch);
     }
 
-    private void EnlazarCola(NetworkStream stream, string cola, string exchange, string routingKey)
+    private void EnlazarCola(NetworkStream stream, string cola, string exchange, string routingKey, byte[] scratch)
     {
-        using var ms = new MemoryStream(96);
-        EscribirUInt16(ms, 50);
-        EscribirUInt16(ms, 20); // Queue.Bind
-        EscribirUInt16(ms, 0);
-        EscribirShortStr(ms, cola);
-        EscribirShortStr(ms, exchange);
-        EscribirShortStr(ms, routingKey);
-        ms.WriteByte(0);
-        EscribirUInt32(ms, 0);
-        EnviarFrameSinLock(stream, FrameMethod, CanalControl, ms.ToArray());
-        EsperarMetodo(stream, CanalControl, 50, 21);
+        EnviarMetodo(stream, CanalControl, 50, 20, ms =>
+        {
+            EscribirUInt16(ms, 0);
+            EscribirShortStr(ms, cola);
+            EscribirShortStr(ms, exchange);
+            EscribirShortStr(ms, routingKey);
+            ms.WriteByte(0);
+            EscribirUInt32(ms, 0);
+        });
+        EsperarMetodo(stream, CanalControl, 50, 21, scratch);
     }
 
-    private void IniciarConsumoColaLocal(NetworkStream stream)
+    private void IniciarConsumoColaLocal(NetworkStream stream, byte[] scratch)
     {
-        using var ms = new MemoryStream(64);
-        EscribirUInt16(ms, 60);
-        EscribirUInt16(ms, 20); // Basic.Consume
-        EscribirUInt16(ms, 0);
-        EscribirShortStr(ms, ColaLocal);
-        EscribirShortStr(ms, $"ctag-{_config.CodigoSede}-{Guid.NewGuid().ToString("N").Substring(0, 6)}");
-        ms.WriteByte(0x00);     // autoAck = false (enviamos Basic.Ack explícito)
-        EscribirUInt32(ms, 0);
-        EnviarFrameSinLock(stream, FrameMethod, CanalControl, ms.ToArray());
-        EsperarMetodo(stream, CanalControl, 60, 21);
+        EnviarMetodo(stream, CanalControl, 60, 20, ms =>
+        {
+            EscribirUInt16(ms, 0);
+            EscribirShortStr(ms, ColaLocal);
+            EscribirShortStr(ms, $"ctag-{_config.CodigoSede}-{Guid.NewGuid().ToString("N").Substring(0, 6)}");
+            ms.WriteByte(0);
+            EscribirUInt32(ms, 0);
+        });
+        EsperarMetodo(stream, CanalControl, 60, 21, scratch);
     }
 
     private void BucleLectura()
@@ -515,11 +525,12 @@ public sealed class GestorConexionRabbitMQ : IDisposable
         var stream = _stream;
         if (stream == null) return;
 
+        byte[] scratch = new byte[8];
         try
         {
             while (!_cerrando && _conectado)
             {
-                LeerFrame(stream, out byte tipo, out ushort canal, out byte[] payload);
+                LeerFrame(stream, scratch, out byte tipo, out ushort canal, out byte[] payload);
 
                 if (tipo == FrameHeartbeat)
                 {
@@ -532,15 +543,15 @@ public sealed class GestorConexionRabbitMQ : IDisposable
                 ushort clase = LeerUInt16(payload, 0);
                 ushort metodo = LeerUInt16(payload, 2);
 
-                if (clase == 10 && metodo == 50) // Connection.Close del broker
+                if (clase == 10 && metodo == 50)
                 {
                     ResponderCloseOk(stream);
                     break;
                 }
 
-                if (clase == 60 && metodo == 60 && canal == CanalControl) // Basic.Deliver
+                if (clase == 60 && metodo == 60 && canal == CanalControl)
                 {
-                    ProcesarEntrega(stream, payload);
+                    ProcesarEntrega(stream, scratch, payload);
                 }
             }
         }
@@ -554,21 +565,20 @@ public sealed class GestorConexionRabbitMQ : IDisposable
         }
     }
 
-    private void ProcesarEntrega(NetworkStream stream, byte[] deliverPayload)
+    private void ProcesarEntrega(NetworkStream stream, byte[] scratch, byte[] deliverPayload)
     {
         int pos = 4;
-        int lenTag = deliverPayload[pos];
-        pos += 1 + lenTag;
+        pos += 1 + deliverPayload[pos];
         ulong deliveryTag = LeerUInt64(deliverPayload, pos);
 
-        byte[] headerPayload = LeerSiguienteNoHeartbeat(stream, FrameHeader);
+        byte[] headerPayload = LeerSiguienteNoHeartbeat(stream, scratch, FrameHeader);
         ulong tamanoCuerpo = LeerUInt64(headerPayload, 4);
 
-        byte[] cuerpo = new byte[(int)tamanoCuerpo];
+        byte[] cuerpo = tamanoCuerpo > 0 ? new byte[(int)tamanoCuerpo] : Array.Empty<byte>();
         int copiados = 0;
         while (copiados < cuerpo.Length)
         {
-            byte[] trozo = LeerSiguienteNoHeartbeat(stream, FrameBody);
+            byte[] trozo = LeerSiguienteNoHeartbeat(stream, scratch, FrameBody);
             Buffer.BlockCopy(trozo, 0, cuerpo, copiados, trozo.Length);
             copiados += trozo.Length;
         }
@@ -587,11 +597,11 @@ public sealed class GestorConexionRabbitMQ : IDisposable
         }
     }
 
-    private byte[] LeerSiguienteNoHeartbeat(NetworkStream stream, byte tipoEsperado)
+    private byte[] LeerSiguienteNoHeartbeat(NetworkStream stream, byte[] scratch, byte tipoEsperado)
     {
         while (true)
         {
-            LeerFrame(stream, out byte tipo, out _, out byte[] payload);
+            LeerFrame(stream, scratch, out byte tipo, out _, out byte[] payload);
             if (tipo == FrameHeartbeat)
             {
                 ResponderHeartbeat(stream);
@@ -607,12 +617,11 @@ public sealed class GestorConexionRabbitMQ : IDisposable
     {
         lock (_escrituraLock)
         {
-            using var ms = new MemoryStream(16);
-            EscribirUInt16(ms, 60);
-            EscribirUInt16(ms, 80); // Basic.Ack
-            EscribirUInt64(ms, deliveryTag);
-            ms.WriteByte(0);
-            EnviarFrameSinLock(stream, FrameMethod, CanalControl, ms.ToArray());
+            EnviarMetodo(stream, CanalControl, 60, 80, ms =>
+            {
+                EscribirUInt64(ms, deliveryTag);
+                ms.WriteByte(0);
+            });
         }
     }
 
@@ -620,7 +629,8 @@ public sealed class GestorConexionRabbitMQ : IDisposable
     {
         lock (_escrituraLock)
         {
-            EnviarFrameSinLock(stream, FrameHeartbeat, 0, Array.Empty<byte>());
+            stream.Write(_tramaHeartbeat, 0, _tramaHeartbeat.Length);
+            stream.Flush();
         }
     }
 
@@ -628,22 +638,16 @@ public sealed class GestorConexionRabbitMQ : IDisposable
     {
         try
         {
-            lock (_escrituraLock)
-            {
-                using var ms = new MemoryStream(8);
-                EscribirUInt16(ms, 10);
-                EscribirUInt16(ms, 51); // Connection.CloseOk
-                EnviarFrameSinLock(stream, FrameMethod, 0, ms.ToArray());
-            }
+            lock (_escrituraLock) EnviarMetodo(stream, 0, 10, 51);
         }
         catch { }
     }
 
-    private byte[] EsperarMetodo(NetworkStream stream, ushort canalEsperado, ushort claseEsperada, ushort metodoEsperado)
+    private byte[] EsperarMetodo(NetworkStream stream, ushort canalEsperado, ushort claseEsperada, ushort metodoEsperado, byte[] scratch)
     {
         while (true)
         {
-            LeerFrame(stream, out byte tipo, out ushort canal, out byte[] payload);
+            LeerFrame(stream, scratch, out byte tipo, out ushort canal, out byte[] payload);
             if (tipo == FrameHeartbeat)
             {
                 ResponderHeartbeat(stream);
@@ -665,41 +669,45 @@ public sealed class GestorConexionRabbitMQ : IDisposable
         }
     }
 
-    private static void EnviarFrameSinLock(NetworkStream stream, byte tipo, ushort canal, byte[] payload) =>
-        EnviarFrameTrozoSinLock(stream, tipo, canal, payload, 0, payload.Length);
-
-    private static void EnviarFrameTrozoSinLock(NetworkStream stream, byte tipo, ushort canal, byte[] buffer, int offset, int count)
+    private static void EnviarMetodo(NetworkStream stream, ushort canal, ushort clase, ushort metodo, Action<MemoryStream>? escribirArgs = null)
     {
-        byte[] cabecera = new byte[7];
-        cabecera[0] = tipo;
-        cabecera[1] = (byte)(canal >> 8);
-        cabecera[2] = (byte)(canal & 0xFF);
-        cabecera[3] = (byte)((uint)count >> 24);
-        cabecera[4] = (byte)(((uint)count >> 16) & 0xFF);
-        cabecera[5] = (byte)(((uint)count >> 8) & 0xFF);
-        cabecera[6] = (byte)((uint)count & 0xFF);
-
-        stream.Write(cabecera, 0, 7);
-        if (count > 0) stream.Write(buffer, offset, count);
-        stream.WriteByte(FrameEnd);
+        using var paquete = new MemoryStream(112);
+        EscribirFrameMetodoEnBuffer(paquete, canal, clase, metodo, escribirArgs);
+        stream.Write(paquete.GetBuffer(), 0, (int)paquete.Length);
         stream.Flush();
     }
 
-    private static void LeerFrame(NetworkStream stream, out byte tipo, out ushort canal, out byte[] payload)
+    private static void EscribirFrameMetodoEnBuffer(MemoryStream destino, ushort canal, ushort clase, ushort metodo, Action<MemoryStream>? escribirArgs)
     {
-        byte[] cabecera = new byte[7];
-        LeerExacto(stream, cabecera, 7);
+        using var ms = new MemoryStream(96);
+        EscribirUInt16(ms, clase);
+        EscribirUInt16(ms, metodo);
+        escribirArgs?.Invoke(ms);
+        EscribirFrameEnBuffer(destino, FrameMethod, canal, ms.GetBuffer(), 0, (int)ms.Length);
+    }
 
-        tipo = cabecera[0];
-        canal = (ushort)((cabecera[1] << 8) | cabecera[2]);
-        int tam = (int)(((uint)cabecera[3] << 24) | ((uint)cabecera[4] << 16) | ((uint)cabecera[5] << 8) | cabecera[6]);
+    private static void EscribirFrameEnBuffer(Stream destino, byte tipo, ushort canal, byte[] buffer, int offset, int count)
+    {
+        destino.WriteByte(tipo);
+        EscribirUInt16(destino, canal);
+        EscribirUInt32(destino, (uint)count);
+        if (count > 0) destino.Write(buffer, offset, count);
+        destino.WriteByte(FrameEnd);
+    }
+
+    private static void LeerFrame(NetworkStream stream, byte[] scratch, out byte tipo, out ushort canal, out byte[] payload)
+    {
+        LeerExacto(stream, scratch, 7);
+
+        tipo = scratch[0];
+        canal = LeerUInt16(scratch, 1);
+        int tam = (int)LeerUInt32(scratch, 3);
 
         payload = tam > 0 ? new byte[tam] : Array.Empty<byte>();
         if (tam > 0) LeerExacto(stream, payload, tam);
 
-        byte[] fin = new byte[1];
-        LeerExacto(stream, fin, 1);
-        if (fin[0] != FrameEnd)
+        LeerExacto(stream, scratch, 1);
+        if (scratch[0] != FrameEnd)
             throw new IOException("Trama AMQP inválida (marcador de cierre incorrecto).");
     }
 

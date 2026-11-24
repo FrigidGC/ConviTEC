@@ -26,7 +26,7 @@ public class ArregloDinamico<T>
         if (_cantidad == _datos.Length)
         {
             var nuevo = new T[_datos.Length * 2];
-            for (int i = 0; i < _cantidad; i++) nuevo[i] = _datos[i];
+            Array.Copy(_datos, nuevo, _cantidad);
             _datos = nuevo;
         }
         _datos[_cantidad++] = item;
@@ -35,7 +35,8 @@ public class ArregloDinamico<T>
     public bool QuitarEn(int indice)
     {
         if (indice < 0 || indice >= _cantidad) return false;
-        for (int i = indice; i < _cantidad - 1; i++) _datos[i] = _datos[i + 1];
+        int mover = _cantidad - indice - 1;
+        if (mover > 0) Array.Copy(_datos, indice + 1, _datos, indice, mover);
         _datos[--_cantidad] = default!;
         return true;
     }
@@ -55,14 +56,18 @@ public class ArregloDinamico<T>
 
     public void Limpiar()
     {
-        for (int i = 0; i < _cantidad; i++) _datos[i] = default!;
-        _cantidad = 0;
+        if (_cantidad > 0)
+        {
+            Array.Clear(_datos, 0, _cantidad);
+            _cantidad = 0;
+        }
     }
 
     public T[] AArreglo()
     {
+        if (_cantidad == 0) return Array.Empty<T>();
         var copia = new T[_cantidad];
-        for (int i = 0; i < _cantidad; i++) copia[i] = _datos[i];
+        Array.Copy(_datos, copia, _cantidad);
         return copia;
     }
 
@@ -148,6 +153,7 @@ public class ListaDoblementeEnlazada<T>
 
     public T[] AArreglo()
     {
+        if (_cantidad == 0) return Array.Empty<T>();
         var res = new T[_cantidad];
         int i = 0;
         for (Nodo? actual = _cabeza; actual != null; actual = actual.Siguiente)

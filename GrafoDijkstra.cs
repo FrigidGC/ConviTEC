@@ -24,15 +24,8 @@ public class GrafoMatrizAdyacencia
     public int CantidadVertices => _cantidadVertices;
     public int CantidadAristas => _cantidadAristas;
 
-    public int IndiceDe(string nombre)
-    {
-        if (string.IsNullOrWhiteSpace(nombre)) return -1;
-        string buscado = nombre.Trim();
-        for (int i = 0; i < _cantidadVertices; i++)
-            if (string.Equals(_vertices[i], buscado, StringComparison.OrdinalIgnoreCase))
-                return i;
-        return -1;
-    }
+    public int IndiceDe(string nombre) =>
+        string.IsNullOrWhiteSpace(nombre) ? -1 : IndiceDeLimpio(nombre.Trim());
 
     public bool ContieneVertice(string nombre) => IndiceDe(nombre) >= 0;
 
@@ -40,8 +33,9 @@ public class GrafoMatrizAdyacencia
 
     public string[] ObtenerVertices()
     {
+        if (_cantidadVertices == 0) return Array.Empty<string>();
         var copia = new string[_cantidadVertices];
-        for (int i = 0; i < _cantidadVertices; i++) copia[i] = _vertices[i];
+        Array.Copy(_vertices, copia, _cantidadVertices);
         return copia;
     }
 
@@ -50,16 +44,7 @@ public class GrafoMatrizAdyacencia
         if (string.IsNullOrWhiteSpace(nombre))
             throw new ArgumentException("El nombre de la ubicación no puede estar vacío.");
 
-        string limpio = nombre.Trim();
-        int existente = IndiceDe(limpio);
-        if (existente >= 0) return existente;
-
-        if (_cantidadVertices == _vertices.Length)
-            ExpandirCapacidad();
-
-        int idx = _cantidadVertices++;
-        _vertices[idx] = limpio;
-        return idx;
+        return ObtenerOAgregarLimpio(nombre.Trim());
     }
 
     public void AgregarAristaBidireccional(string origen, string destino, int tiempoMin, string codigoRuta = "")
@@ -73,8 +58,8 @@ public class GrafoMatrizAdyacencia
         if (string.Equals(o, d, StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("Una ruta no puede conectar una ubicación consigo misma.");
 
-        int u = AgregarVertice(o);
-        int v = AgregarVertice(d);
+        int u = ObtenerOAgregarLimpio(o);
+        int v = ObtenerOAgregarLimpio(d);
 
         if (_matrizPesos[u, v] == Infinito)
             _cantidadAristas++;
@@ -118,6 +103,7 @@ public class GrafoMatrizAdyacencia
 
     public Ruta[] ObtenerAristas()
     {
+        if (_cantidadAristas == 0) return Array.Empty<Ruta>();
         var aristas = new Ruta[_cantidadAristas];
         int k = 0;
         for (int i = 0; i < _cantidadVertices; i++)
@@ -154,6 +140,27 @@ public class GrafoMatrizAdyacencia
         _cantidadAristas = 0;
     }
 
+    private int IndiceDeLimpio(string limpio)
+    {
+        for (int i = 0; i < _cantidadVertices; i++)
+            if (string.Equals(_vertices[i], limpio, StringComparison.OrdinalIgnoreCase))
+                return i;
+        return -1;
+    }
+
+    private int ObtenerOAgregarLimpio(string limpio)
+    {
+        int existente = IndiceDeLimpio(limpio);
+        if (existente >= 0) return existente;
+
+        if (_cantidadVertices == _vertices.Length)
+            ExpandirCapacidad();
+
+        int idx = _cantidadVertices++;
+        _vertices[idx] = limpio;
+        return idx;
+    }
+
     private void ExpandirCapacidad()
     {
         int nuevaCap = _vertices.Length * 2;
@@ -162,10 +169,10 @@ public class GrafoMatrizAdyacencia
         var nuevasRutas = new string[nuevaCap, nuevaCap];
 
         InicializarMatrices(nuevosPesos, nuevasRutas, nuevaCap);
+        Array.Copy(_vertices, nuevosVertices, _cantidadVertices);
 
         for (int i = 0; i < _cantidadVertices; i++)
         {
-            nuevosVertices[i] = _vertices[i];
             for (int j = 0; j < _cantidadVertices; j++)
             {
                 nuevosPesos[i, j] = _matrizPesos[i, j];
