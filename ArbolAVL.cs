@@ -58,6 +58,30 @@ public class ArbolAVL<TValue>
     public bool ContieneClave(string clave) =>
         IntentarBuscar(clave, out _);
 
+    public bool Eliminar(string clave)
+    {
+        if (string.IsNullOrWhiteSpace(clave) || _raiz == null) return false;
+        _raiz = EliminarNodo(_raiz, clave.Trim(), out bool eliminado);
+        if (eliminado) _cantidad--;
+        return eliminado;
+    }
+
+    public TValue[] Filtrar(Func<TValue, bool> criterio)
+    {
+        if (criterio == null) throw new ArgumentNullException(nameof(criterio));
+        if (_cantidad == 0) return Array.Empty<TValue>();
+
+        var coincidencias = new ArregloDinamico<TValue>();
+        FiltrarInOrden(_raiz, criterio, coincidencias);
+        return coincidencias.AArreglo();
+    }
+
+    public int Contar(Func<TValue, bool> criterio)
+    {
+        if (criterio == null) throw new ArgumentNullException(nameof(criterio));
+        return ContarNodos(_raiz, criterio);
+    }
+
     public TValue[] RecorridoInOrden()
     {
         if (_cantidad == 0) return Array.Empty<TValue>();
@@ -112,6 +136,70 @@ public class ArbolAVL<TValue>
 
         ActualizarAltura(nodo);
         return Balancear(nodo);
+    }
+
+    private static NodoAVL<TValue>? EliminarNodo(NodoAVL<TValue>? nodo, string clave, out bool eliminado)
+    {
+        if (nodo == null)
+        {
+            eliminado = false;
+            return null;
+        }
+
+        int cmp = Comparar(clave, nodo.Clave);
+        if (cmp < 0)
+        {
+            nodo.Izquierdo = EliminarNodo(nodo.Izquierdo, clave, out eliminado);
+        }
+        else if (cmp > 0)
+        {
+            nodo.Derecho = EliminarNodo(nodo.Derecho, clave, out eliminado);
+        }
+        else
+        {
+            eliminado = true;
+            if (nodo.Izquierdo == null) return nodo.Derecho;
+            if (nodo.Derecho == null) return nodo.Izquierdo;
+
+            NodoAVL<TValue> sucesor = ObtenerMinimo(nodo.Derecho);
+            nodo.Clave = sucesor.Clave;
+            nodo.Valor = sucesor.Valor;
+            nodo.Derecho = EliminarMinimo(nodo.Derecho);
+        }
+
+        if (!eliminado) return nodo;
+
+        ActualizarAltura(nodo);
+        return Balancear(nodo);
+    }
+
+    private static NodoAVL<TValue> ObtenerMinimo(NodoAVL<TValue> nodo)
+    {
+        while (nodo.Izquierdo != null) nodo = nodo.Izquierdo;
+        return nodo;
+    }
+
+    private static NodoAVL<TValue>? EliminarMinimo(NodoAVL<TValue> nodo)
+    {
+        if (nodo.Izquierdo == null) return nodo.Derecho;
+        nodo.Izquierdo = EliminarMinimo(nodo.Izquierdo);
+        ActualizarAltura(nodo);
+        return Balancear(nodo);
+    }
+
+    private static void FiltrarInOrden(NodoAVL<TValue>? nodo, Func<TValue, bool> criterio, ArregloDinamico<TValue> salida)
+    {
+        if (nodo == null) return;
+        FiltrarInOrden(nodo.Izquierdo, criterio, salida);
+        if (criterio(nodo.Valor)) salida.Agregar(nodo.Valor);
+        FiltrarInOrden(nodo.Derecho, criterio, salida);
+    }
+
+    private static int ContarNodos(NodoAVL<TValue>? nodo, Func<TValue, bool> criterio)
+    {
+        if (nodo == null) return 0;
+        int actual = criterio(nodo.Valor) ? 1 : 0;
+        return actual + ContarNodos(nodo.Izquierdo, criterio) + ContarNodos(nodo.Derecho, criterio);
     }
 
     private static NodoAVL<TValue> Balancear(NodoAVL<TValue> nodo)
