@@ -1,518 +1,160 @@
 using System;
 using System.IO;
-using System.Text;
 
 namespace ConviTEC;
 
-public class ResultadoRuta
-{
-    public bool ExisteRuta { get; set; }
-    public string Origen { get; set; } = "";
-    public string Destino { get; set; } = "";
-    public int TiempoTotalMin { get; set; }
-    public string[] RecorridoUbicaciones { get; set; } = Array.Empty<string>();
-    public string[] CodigosRutas { get; set; } = Array.Empty<string>();
-    public string Mensaje { get; set; } = "";
-}
-
-public class ResultadoValidacionAlcanzabilidad
-{
-    public bool EsTotalmenteConexo { get; set; }
-    public int CantidadVertices { get; set; }
-    public int CantidadRutas { get; set; }
-    public int CantidadComponentes { get; set; }
-    public string[][] ComponentesConexas { get; set; } = Array.Empty<string[]>();
-    public string Resumen { get; set; } = "";
-}
-
 public class ServicioGrafoDistribucion
 {
-    private readonly GrafoMatrizAdyacencia _grafo;
-    private Ruta[] _rutas;
+    private readonly GrafoMatrizAdyacencia _grafo; //Solo se define una vez, asi evitamos borrarlo todo por accidente
 
-    public GrafoMatrizAdyacencia Grafo => _grafo;
-    public Ruta[] Rutas => _rutas;
-
-    public ServicioGrafoDistribucion(int capacidadInicial = 16)
+    public ServicioGrafoDistribucion(string rutaArchivo = "data/rutas.json")
     {
-        _grafo = new GrafoMatrizAdyacencia(capacidadInicial);
-        _rutas = Array.Empty<Ruta>();
-    }
+        _grafo = new GrafoMatrizAdyacencia(16);
+        CargarDesdeJson(rutaArchivo);
+    }    
 
-    public static ServicioGrafoDistribucion CargarDesdeArchivo(string rutaArchivoJson)
+    public GrafoMatrizAdyacencia ObtenerGrafo() => _grafo;
+
+    public string[] ObtenerDestinosValidos(string sedeActual) //Recorrido BFS del grafo
     {
-        var servicio = new ServicioGrafoDistribucion();
-        servicio.CargarRutasDesdeArchivo(rutaArchivoJson);
-        return servicio;
-    }
+        // verificar que se tenga un indice valido
+        int indiceOrigen = _grafo.IndiceDe(sedeActual); //Obtiene el indice en la matriz para saber donde estamos parados
+        if(indiceOrigen < 0 ) return Array.Empty<string>(); 
 
-    public void CargarRutasDesdeArchivo(string rutaArchivoJson)
-    {
-        if (string.IsNullOrWhiteSpace(rutaArchivoJson))
-            throw new ArgumentException("La ruta del archivo de rutas no puede estar vacía.");
-
-        if (!File.Exists(rutaArchivoJson))
-            throw new FileNotFoundException($"No se encontró el archivo de rutas en: {rutaArchivoJson}");
-
-        string json = File.ReadAllText(rutaArchivoJson, Encoding.UTF8);
-        CargarRutasDesdeJson(json);
-    }
-
-    public void CargarRutasDesdeJson(string json)
-    {
-        _grafo.Limpiar();
-        _rutas = ParsearRutasJson(json);
-
-        for (int i = 0; i < _rutas.Length; i++)
-        {
-            if (_rutas[i] != null)
-            {
-                _grafo.AgregarRuta(_rutas[i]);
-            }
-        }
-    }
-
-    public bool EsAlcanzable(string origen, string destino)
-    {
-        string o = ResolverUbicacion(origen);
-        string d = ResolverUbicacion(destino);
-
-        int u = _grafo.IndiceDe(o);
-        int v = _grafo.IndiceDe(d);
-
-        if (u < 0 || v < 0) return false;
-        if (u == v) return true;
-
-        int n = _grafo.CantidadVertices;
-        bool[] visitado = new bool[n];
+        //Definir variables
+        int totalNodos = _grafo.CantidadVertices;
+        bool[] visitado = new bool[totalNodos]; //Aqui tenemos una lista y se sabe que cada indice va a ser un nodo en especifico, entonces simplemente es saber si esta visitado o no
         var cola = new Cola<int>();
 
-        visitado[u] = true;
-        cola.Encolar(u);
+        //Hay que empezar desde la sedeActual
+        visitado[indiceOrigen] = true; //Se visita el origen de una 
+        cola.Encolar(indiceOrigen); //Es el primer nodo a visitar
 
-        while (!cola.EstaVacia)
+
+        //Recorrer BFS
+        while (!cola.EstaVacia)//mientras no este vacia
         {
-            int actual = cola.Desencolar();
-            if (actual == v) return true;
+            int Actual = cola.Desencolar();
 
-            for (int i = 0; i < n; i++)
+            for(int vecino = 0; vecino < totalNodos; vecino++)
             {
-                if (!visitado[i] && _grafo.ExisteArista(actual, i))
+                if(!visitado[vecino] && _grafo.ExisteArista(Actual, vecino)) //Si el vecino no ha sido visitado Y existe su conexion
                 {
-                    visitado[i] = true;
-                    cola.Encolar(i);
+                    visitado[vecino] = true;
+                    cola.Encolar(vecino);
                 }
             }
         }
 
-        return false;
+        //Guardar visitados 
+        var destinos = new ArregloDinamico<string>();
+        for(int i = 0; i < totalNodos; i++)
+        {
+            if(visitado[i] && i != indiceOrigen) 
+            {
+                destinos.Agregar(_grafo.ObtenerVertice(i));
+            }
+        }
+        return destinos.AArreglo();
     }
 
-    public string[] ObtenerVerticesAlcanzables(string origen)
+    private void CargarMapaOficialRespaldo() //Por si no sirve JSON
     {
-        string o = ResolverUbicacion(origen);
-        int u = _grafo.IndiceDe(o);
-        if (u < 0) return Array.Empty<string>();
+        _grafo.AgregarAristaBidireccional("Liberia (Sede)", "Cañas", 65, "R01");
 
-        int n = _grafo.CantidadVertices;
-        bool[] visitado = new bool[n];
-        var cola = new Cola<int>();
-        var alcanzables = new ArregloDinamico<string>(n);
-
-        visitado[u] = true;
-        cola.Encolar(u);
-
-        while (!cola.EstaVacia)
-        {
-            int actual = cola.Desencolar();
-            alcanzables.Agregar(_grafo.ObtenerVertice(actual));
-
-            for (int i = 0; i < n; i++)
-            {
-                if (!visitado[i] && _grafo.ExisteArista(actual, i))
-                {
-                    visitado[i] = true;
-                    cola.Encolar(i);
-                }
-            }
-        }
-
-        return alcanzables.AArreglo();
+        // Bloque conectado (Valle Central, Pacífico y Caribe)
+        _grafo.AgregarAristaBidireccional("Puntarenas", "Orotina", 45, "R02");
+        _grafo.AgregarAristaBidireccional("Puntarenas", "Alajuela (Sede)", 80, "R03");
+        _grafo.AgregarAristaBidireccional("Orotina", "Alajuela (Sede)", 55, "R04");
+        _grafo.AgregarAristaBidireccional("Alajuela (Sede)", "San José (Sede)", 35, "R05");
+        _grafo.AgregarAristaBidireccional("Alajuela (Sede)", "Heredia", 20, "R06");
+        _grafo.AgregarAristaBidireccional("Heredia", "San José (Sede)", 20, "R07");
+        _grafo.AgregarAristaBidireccional("San José (Sede)", "Cartago", 45, "R08");
+        _grafo.AgregarAristaBidireccional("Cartago", "Paraíso", 15, "R09");
+        _grafo.AgregarAristaBidireccional("Paraíso", "Turrialba", 45, "R10");
+        _grafo.AgregarAristaBidireccional("San José (Sede)", "Guápiles", 70, "R11");
+        _grafo.AgregarAristaBidireccional("Guápiles", "Siquirres", 55, "R12");
+        _grafo.AgregarAristaBidireccional("Siquirres", "Limón (Sede)", 65, "R13");
+        _grafo.AgregarAristaBidireccional("Turrialba", "Limón (Sede)", 75, "R14");
+        _grafo.AgregarAristaBidireccional("Guápiles", "Turrialba", 80, "R15");
     }
 
-    public ResultadoValidacionAlcanzabilidad ValidarAlcanzabilidadGrafo()
+    private void CargarDesdeJson(string rutaArchivo = "data/rutas.json")
     {
-        int n = _grafo.CantidadVertices;
-        if (n == 0)
+        if (!File.Exists(rutaArchivo)) //Verificar que si exista
         {
-            return new ResultadoValidacionAlcanzabilidad
-            {
-                EsTotalmenteConexo = false,
-                CantidadVertices = 0,
-                CantidadRutas = 0,
-                CantidadComponentes = 0,
-                Resumen = "El grafo no contiene ubicaciones registradas."
-            };
+            CargarMapaOficialRespaldo();
+            return;
         }
 
-        bool[] visitado = new bool[n];
-        var componentes = new ArregloDinamico<string[]>();
-
-        for (int i = 0; i < n; i++)
+        string[] lineas = File.ReadAllLines(rutaArchivo);
+        foreach(var linea in lineas)
         {
-            if (visitado[i]) continue;
+            //Leer variables
+           string codigo  = ExtraerValorTexto(linea, "codigo");
+           string origen  = ExtraerValorTexto(linea, "origen");
+           string destino = ExtraerValorTexto(linea, "destino");
+           int tiempo  = ExtraerValorEntero(linea, "tiempoMin");
 
-            var comp = new ArregloDinamico<string>();
-            var cola = new Cola<int>();
-
-            visitado[i] = true;
-            cola.Encolar(i);
-
-            while (!cola.EstaVacia)
+            //escribirlas en el grafo
+            if(origen != "" && destino != "" && tiempo > 0)
             {
-                int actual = cola.Desencolar();
-                comp.Agregar(_grafo.ObtenerVertice(actual));
-
-                for (int j = 0; j < n; j++)
-                {
-                    if (!visitado[j] && _grafo.ExisteArista(actual, j))
-                    {
-                        visitado[j] = true;
-                        cola.Encolar(j);
-                    }
-                }
+                _grafo.AgregarAristaBidireccional(origen, destino, tiempo, codigo);
             }
-
-            componentes.Agregar(comp.AArreglo());
+            
         }
-
-        bool conexo = componentes.Cantidad == 1;
-        var sb = new StringBuilder();
-        sb.Append($"Grafo con {n} ubicaciones y {_grafo.CantidadAristas} conexiones. ");
-        sb.Append(conexo
-            ? "Grafo totalmente conexo: todas las ubicaciones son alcanzables entre sí."
-            : $"Grafo dividido en {componentes.Cantidad} componentes conexas independientes (existen ubicaciones aisladas o desconectadas).");
-
-        return new ResultadoValidacionAlcanzabilidad
+        // Si el JSON estaba vacio/mal escrito
+        if(_grafo.CantidadAristas == 0)
         {
-            EsTotalmenteConexo = conexo,
-            CantidadVertices = n,
-            CantidadRutas = _grafo.CantidadAristas,
-            CantidadComponentes = componentes.Cantidad,
-            ComponentesConexas = componentes.AArreglo(),
-            Resumen = sb.ToString()
-        };
+            CargarMapaOficialRespaldo();
+        }
     }
-
-    public ResultadoRuta CalcularRutaMasCorta(string origen, string destino)
+    public bool EsDestinoValido(string sedeActual, string destino)
     {
-        string o = ResolverUbicacion(origen);
-        string d = ResolverUbicacion(destino);
-
-        int u = _grafo.IndiceDe(o);
-        int v = _grafo.IndiceDe(d);
-
-        if (u < 0)
-        {
-            return new ResultadoRuta
-            {
-                ExisteRuta = false,
-                Origen = origen,
-                Destino = destino,
-                Mensaje = $"Ubicación de origen '{origen}' no existe en el grafo."
-            };
-        }
-
-        if (v < 0)
-        {
-            return new ResultadoRuta
-            {
-                ExisteRuta = false,
-                Origen = origen,
-                Destino = destino,
-                Mensaje = $"Ubicación de destino '{destino}' no existe en el grafo."
-            };
-        }
-
-        if (u == v)
-        {
-            return new ResultadoRuta
-            {
-                ExisteRuta = true,
-                Origen = o,
-                Destino = d,
-                TiempoTotalMin = 0,
-                RecorridoUbicaciones = new[] { o },
-                CodigosRutas = Array.Empty<string>(),
-                Mensaje = "Origen y destino son la misma ubicación."
-            };
-        }
-
-        ResultadoDijkstra dijkstra = MotorDijkstra.Calcular(_grafo, u);
-
-        if (!dijkstra.ExisteRutaHacia(v))
-        {
-            return new ResultadoRuta
-            {
-                ExisteRuta = false,
-                Origen = o,
-                Destino = d,
-                Mensaje = $"No existe ruta alcanzable entre '{o}' y '{d}'."
-            };
-        }
-
-        string[] recorrido = dijkstra.ReconstruirCamino(v, _grafo);
-        string[] codigos = dijkstra.ObtenerCodigosRutas(v, _grafo);
-        int tiempoTotal = dijkstra.ObtenerDistancia(v);
-
-        return new ResultadoRuta
-        {
-            ExisteRuta = true,
-            Origen = o,
-            Destino = d,
-            TiempoTotalMin = tiempoTotal,
-            RecorridoUbicaciones = recorrido,
-            CodigosRutas = codigos,
-            Mensaje = $"Ruta óptima calculada: {tiempoTotal} minutos ({string.Join(" -> ", recorrido)})."
-        };
+    string[] validos = ObtenerDestinosValidos(sedeActual); //Buscar destintos directos
+    for (int i = 0; i < validos.Length; i++)
+    {                                                   //Ignorar mayusculas/minuscuilas
+        if (string.Equals(validos[i], destino.Trim(), StringComparison.OrdinalIgnoreCase))
+            return true;
     }
-
-    public string ResolverUbicacion(string entrada)
+    return false;
+    }
+    private string ExtraerValorTexto(string linea, string clave)
     {
-        if (string.IsNullOrWhiteSpace(entrada)) return "";
-        string limpia = entrada.Trim();
+        int posClave = linea.IndexOf("\"" + clave + "\"");
+        if (posClave < 0) return "";
 
-        // Mapeo común por código de sede oficial
-        switch (limpia.ToUpperInvariant())
-        {
-            case "LIB":
-            case "LIBERIA":
-            case "LIBERIA (SEDE)":
-                return BuscarCoincidenciaVertice("Liberia");
+        int posDosPuntos = linea.IndexOf(':', posClave);
+        if (posDosPuntos < 0) return "";
 
-            case "ALA":
-            case "ALAJUELA":
-            case "ALAJUELA (SEDE)":
-                return BuscarCoincidenciaVertice("Alajuela");
+        int comillaInicio = linea.IndexOf('"', posDosPuntos + 1);
+        if (comillaInicio < 0) return "";
 
-            case "SJO":
-            case "SAN JOSÉ":
-            case "SAN JOSE":
-            case "SAN JOSÉ (SEDE)":
-            case "SAN JOSE (SEDE)":
-                return BuscarCoincidenciaVertice("San José");
+        int comillaFin = linea.IndexOf('"', comillaInicio + 1);
+        if (comillaFin < 0) return "";
 
-            case "LIM":
-            case "LIMÓN":
-            case "LIMON":
-            case "LIMÓN (SEDE)":
-            case "LIMON (SEDE)":
-                return BuscarCoincidenciaVertice("Limón");
-        }
-
-        return BuscarCoincidenciaVertice(limpia);
+        return linea.Substring(comillaInicio + 1, comillaFin - comillaInicio - 1).Trim();
     }
 
-    private string BuscarCoincidenciaVertice(string nombre)
+    private int ExtraerValorEntero(string linea, string clave)
     {
-        if (_grafo.ContieneVertice(nombre))
-            return nombre;
+        int posClave = linea.IndexOf("\"" + clave + "\"");
+        if (posClave < 0) return 0;
 
-        string[] vertices = _grafo.ObtenerVertices();
-        for (int i = 0; i < vertices.Length; i++)
-        {
-            if (string.Equals(vertices[i], nombre, StringComparison.OrdinalIgnoreCase))
-                return vertices[i];
-        }
+        int posDosPuntos = linea.IndexOf(':', posClave);
+        if (posDosPuntos < 0) return 0;
 
-        for (int i = 0; i < vertices.Length; i++)
-        {
-            if (vertices[i].IndexOf(nombre, StringComparison.OrdinalIgnoreCase) >= 0 ||
-                nombre.IndexOf(vertices[i], StringComparison.OrdinalIgnoreCase) >= 0)
-            {
-                return vertices[i];
-            }
-        }
+        // Buscamos donde termina el número (en una coma ',' o en la llave '}')
+        int posLlave = linea.IndexOf('}', posDosPuntos + 1);
+        int posComa = linea.IndexOf(',', posDosPuntos + 1);
+        int posFin = (posLlave >= 0 && posComa >= 0)
+            ? Math.Min(posLlave, posComa)
+            : Math.Max(posLlave, posComa);
 
-        return nombre;
+        if (posFin < 0) return 0;
+
+        string textoNumero = linea.Substring(posDosPuntos + 1, posFin - posDosPuntos - 1).Trim();
+        return int.TryParse(textoNumero, out int valor) ? valor : 0;
+    }   
+
     }
-
-    public static Ruta[] ParsearRutasJson(string json)
-    {
-        if (string.IsNullOrWhiteSpace(json))
-            return Array.Empty<Ruta>();
-
-        var lista = new ArregloDinamico<Ruta>();
-        int i = 0, n = json.Length;
-        SaltarEspacios(json, ref i);
-
-        if (i >= n || json[i] != '[')
-            throw new FormatException("El JSON de rutas debe iniciar con un arreglo '['.");
-
-        i++;
-
-        while (i < n)
-        {
-            SaltarEspacios(json, ref i);
-            if (i < n && json[i] == ']')
-            {
-                i++;
-                break;
-            }
-
-            if (json[i] == '{')
-            {
-                i++;
-                var ruta = new Ruta();
-                while (i < n)
-                {
-                    SaltarEspacios(json, ref i);
-                    if (i < n && json[i] == '}')
-                    {
-                        i++;
-                        break;
-                    }
-
-                    if (!IntentarLeerCadena(json, ref i, out string clave))
-                        throw new FormatException($"Error al leer clave en posición {i}.");
-
-                    SaltarEspacios(json, ref i);
-                    if (i >= n || json[i] != ':')
-                        throw new FormatException($"Se esperaba ':' tras clave '{clave}' en posición {i}.");
-                    i++;
-
-                    SaltarEspacios(json, ref i);
-                    if (i < n && json[i] == '"')
-                    {
-                        if (!IntentarLeerCadena(json, ref i, out string valCadena))
-                            throw new FormatException($"Error al leer valor para '{clave}'.");
-
-                        if (string.Equals(clave, "codigo", StringComparison.OrdinalIgnoreCase))
-                            ruta.Codigo = valCadena.Trim();
-                        else if (string.Equals(clave, "origen", StringComparison.OrdinalIgnoreCase))
-                            ruta.Origen = valCadena.Trim();
-                        else if (string.Equals(clave, "destino", StringComparison.OrdinalIgnoreCase))
-                            ruta.Destino = valCadena.Trim();
-                    }
-                    else
-                    {
-                        int inicioNum = i;
-                        while (i < n && (char.IsDigit(json[i]) || json[i] == '-'))
-                            i++;
-
-                        string valNum = json.Substring(inicioNum, i - inicioNum).Trim();
-                        if (int.TryParse(valNum, out int min))
-                        {
-                            if (string.Equals(clave, "tiempoMin", StringComparison.OrdinalIgnoreCase))
-                                ruta.TiempoMin = min;
-                        }
-                    }
-
-                    SaltarEspacios(json, ref i);
-                    if (i < n && json[i] == ',')
-                    {
-                        i++;
-                        continue;
-                    }
-                    if (i < n && json[i] == '}')
-                    {
-                        i++;
-                        break;
-                    }
-                }
-
-                if (!string.IsNullOrWhiteSpace(ruta.Origen) && !string.IsNullOrWhiteSpace(ruta.Destino))
-                {
-                    lista.Agregar(ruta);
-                }
-            }
-
-            SaltarEspacios(json, ref i);
-            if (i < n && json[i] == ',')
-            {
-                i++;
-                continue;
-            }
-            if (i < n && json[i] == ']')
-            {
-                i++;
-                break;
-            }
-        }
-
-        return lista.AArreglo();
-    }
-
-    private static void SaltarEspacios(string s, ref int i)
-    {
-        while (i < s.Length && char.IsWhiteSpace(s[i])) i++;
-    }
-
-    private static bool IntentarLeerCadena(string s, ref int i, out string resultado)
-    {
-        resultado = "";
-        if (i >= s.Length || s[i] != '"') return false;
-        i++;
-
-        int inicio = i;
-        while (i < s.Length)
-        {
-            char c = s[i];
-            if (c == '"')
-            {
-                resultado = s.Substring(inicio, i - inicio);
-                i++;
-                return true;
-            }
-            if (c == '\\') break;
-            i++;
-        }
-
-        if (i >= s.Length) return false;
-
-        var sb = new StringBuilder(32);
-        if (i > inicio) sb.Append(s, inicio, i - inicio);
-
-        while (i < s.Length)
-        {
-            char c = s[i++];
-            if (c == '"')
-            {
-                resultado = sb.ToString();
-                return true;
-            }
-            if (c != '\\')
-            {
-                sb.Append(c);
-                continue;
-            }
-
-            if (i >= s.Length) return false;
-            char esc = s[i++];
-            switch (esc)
-            {
-                case '"': sb.Append('"'); break;
-                case '\\': sb.Append('\\'); break;
-                case '/': sb.Append('/'); break;
-                case 'b': sb.Append('\b'); break;
-                case 'f': sb.Append('\f'); break;
-                case 'n': sb.Append('\n'); break;
-                case 'r': sb.Append('\r'); break;
-                case 't': sb.Append('\t'); break;
-                case 'u':
-                    if (i + 4 > s.Length) return false;
-                    string hex = s.Substring(i, 4);
-                    if (int.TryParse(hex, System.Globalization.NumberStyles.HexNumber, null, out int code))
-                    {
-                        sb.Append((char)code);
-                        i += 4;
-                    }
-                    else return false;
-                    break;
-                default: sb.Append(esc); break;
-            }
-        }
-
-        return false;
-    }
-}

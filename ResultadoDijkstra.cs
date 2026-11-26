@@ -4,93 +4,137 @@ namespace ConviTEC;
 
 public class ResultadoDijkstra
 {
-    public int IndiceOrigen { get; }
-    public string VerticeOrigen { get; }
-    public int[] Distancias { get; }
-    public int[] Previo { get; }
-    public bool[] Visitados { get; }
-    public int CantidadVertices { get; }
+    private readonly GrafoMatrizAdyacencia _grafo;
+    private readonly int _indiceOrigen;
+    private readonly int[] _distancias;
+    private readonly int[] _padres;
 
-    public ResultadoDijkstra(
-        int indiceOrigen,
-        string verticeOrigen,
-        int[] distancias,
-        int[] previo,
-        bool[] visitados,
-        int cantidadVertices)
+    public ResultadoDijkstra(GrafoMatrizAdyacencia grafo, int indiceOrigen, int[] distancias, int[] padres)
     {
-        IndiceOrigen = indiceOrigen;
-        VerticeOrigen = verticeOrigen ?? "";
-        Distancias = distancias ?? Array.Empty<int>();
-        Previo = previo ?? Array.Empty<int>();
-        Visitados = visitados ?? Array.Empty<bool>();
-        CantidadVertices = cantidadVertices;
+        _grafo = grafo;
+        _indiceOrigen = indiceOrigen;
+        _distancias = distancias;
+        _padres = padres;
     }
 
-    public bool ExisteRutaHacia(int indiceDestino)
+    // 1. Devuelve los minutos mínimos hacia un destino (o Infinito si no se puede llegar)
+    public int ObtenerDistanciaHacia(string destino)
     {
-        if (indiceDestino < 0 || indiceDestino >= CantidadVertices) return false;
-        return Distancias[indiceDestino] < GrafoMatrizAdyacencia.Infinito;
+        // Si el indice origen es menor a 0, no existe la distancia a tal
+        if (_indiceOrigen < 0) return GrafoMatrizAdyacencia.Infinito;
+
+        int indiceDestino = _grafo.IndiceDe(destino); // Obtener el indice, ya que tenemos un string en este caso
+        if (indiceDestino < 0) return GrafoMatrizAdyacencia.Infinito; // Lo mismo que la anterior
+
+        return _distancias[indiceDestino]; // Esto de aqui tiene guardada todas las distancias de un punto
     }
 
-    public int ObtenerDistancia(int indiceDestino)
+    // 2. Devuelve true si hay camino válido desde el origen hasta el destino
+    public bool EsAlcanzable(string destino)
     {
-        if (indiceDestino < 0 || indiceDestino >= CantidadVertices)
-            return GrafoMatrizAdyacencia.Infinito;
-        return Distancias[indiceDestino];
+        return ObtenerDistanciaHacia(destino) < GrafoMatrizAdyacencia.Infinito;
     }
 
-    public int[] ReconstruirCaminoIndices(int indiceDestino)
+    // 3. Reconstruye el camino tramo por tramo retrocediendo en _padres[]
+    public Ruta[] ObtenerCaminoHacia(string destino)
     {
-        if (!ExisteRutaHacia(indiceDestino))
-            return Array.Empty<int>();
+        int indiceDestino = _grafo.IndiceDe(destino);
+        if (indiceDestino < 0 || !EsAlcanzable(destino) || indiceDestino == _indiceOrigen)
+            return Array.Empty<Ruta>();
 
-        if (IndiceOrigen == indiceDestino)
-            return new int[] { IndiceOrigen };
+        int pasos = 0;
+        int actual = indiceDestino;
 
-        int count = 0;
-        for (int curr = indiceDestino; curr != -1; curr = Previo[curr])
+        // Ocupamos saber primero cuantos pasos se dieron para ir rellenando esto mismo
+        while (actual != _indiceOrigen && actual != -1)
         {
-            count++;
-            if (curr == IndiceOrigen) break;
+            pasos = pasos + 1;
+            actual = _padres[actual]; // regresamos ya que aqui se guarda el camino inmediatamente mas corto
         }
 
-        var camino = new int[count];
-        int idx = count - 1;
-        for (int curr = indiceDestino; curr != -1; curr = Previo[curr])
+        Ruta[] camino = new Ruta[pasos];
+        actual = indiceDestino;
+
+        for (int i = pasos - 1; i >= 0; i--) // Ir reconstruyendo la ruta
         {
-            camino[idx--] = curr;
-            if (curr == IndiceOrigen) break;
+            int anterior = _padres[actual];
+
+            camino[i] = new Ruta
+            {
+                Codigo    = _grafo.ObtenerCodigoRuta(anterior, actual),
+                Origen    = _grafo.ObtenerVertice(anterior),
+                Destino   = _grafo.ObtenerVertice(actual),
+                TiempoMin = _grafo.ObtenerPeso(anterior, actual)
+            };
+
+            actual = anterior;
         }
 
         return camino;
     }
 
+    // --- Métodos por índice requeridos por ServicioGrafoDistribucion ---
+
+    public int ObtenerDistancia(int indiceDestino)
+    {
+        if (_indiceOrigen < 0 || indiceDestino < 0 || indiceDestino >= _distancias.Length)
+            return GrafoMatrizAdyacencia.Infinito;
+
+        return _distancias[indiceDestino];
+    }
+
+    public bool ExisteRutaHacia(int indiceDestino)
+    {
+        return ObtenerDistancia(indiceDestino) < GrafoMatrizAdyacencia.Infinito;
+    }
+
     public string[] ReconstruirCamino(int indiceDestino, GrafoMatrizAdyacencia grafo)
     {
-        if (grafo == null) throw new ArgumentNullException(nameof(grafo));
-        int[] indices = ReconstruirCaminoIndices(indiceDestino);
-        if (indices.Length == 0) return Array.Empty<string>();
+        if (!ExisteRutaHacia(indiceDestino)) return Array.Empty<string>();
+        if (indiceDestino == _indiceOrigen) return new[] { grafo.ObtenerVertice(_indiceOrigen) };
 
-        var vertices = new string[indices.Length];
-        for (int i = 0; i < indices.Length; i++)
+        int pasos = 0;
+        int actual = indiceDestino;
+        while (actual != _indiceOrigen && actual != -1)
         {
-            vertices[i] = grafo.ObtenerVertice(indices[i]);
+            pasos++;
+            actual = _padres[actual];
         }
-        return vertices;
+
+        string[] ubicaciones = new string[pasos + 1];
+        actual = indiceDestino;
+        for (int i = pasos; i >= 0; i--)
+        {
+            ubicaciones[i] = grafo.ObtenerVertice(actual);
+            if (actual == _indiceOrigen) break;
+            actual = _padres[actual];
+        }
+
+        return ubicaciones;
     }
 
     public string[] ObtenerCodigosRutas(int indiceDestino, GrafoMatrizAdyacencia grafo)
     {
-        if (grafo == null) throw new ArgumentNullException(nameof(grafo));
-        int[] indices = ReconstruirCaminoIndices(indiceDestino);
-        if (indices.Length <= 1) return Array.Empty<string>();
+        if (!ExisteRutaHacia(indiceDestino) || indiceDestino == _indiceOrigen)
+            return Array.Empty<string>();
 
-        var codigos = new string[indices.Length - 1];
-        for (int i = 0; i < codigos.Length; i++)
+        int pasos = 0;
+        int actual = indiceDestino;
+        while (actual != _indiceOrigen && actual != -1)
         {
-            codigos[i] = grafo.ObtenerCodigoRuta(indices[i], indices[i + 1]);
+            pasos++;
+            actual = _padres[actual];
         }
+
+        string[] codigos = new string[pasos];
+        actual = indiceDestino;
+        for (int i = pasos - 1; i >= 0; i--)
+        {
+            int anterior = _padres[actual];
+            codigos[i] = grafo.ObtenerCodigoRuta(anterior, actual);
+            actual = anterior;
+        }
+
         return codigos;
     }
 }

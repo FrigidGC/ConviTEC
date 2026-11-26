@@ -18,6 +18,11 @@ public static class Program
             if (args[i] == "--verbose") verboso = true;
         }
 
+                    if (args.Length > 0 && args[0] == "--test-dijkstra")
+                {
+                        ConviTEC.PruebasDijkstra.Ejecutar();
+                        return 0;
+                }
         if (prueba)
             return PruebasMensajeria.EjecutarAsync(verboso).GetAwaiter().GetResult();
 

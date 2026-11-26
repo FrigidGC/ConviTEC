@@ -4,126 +4,81 @@ namespace ConviTEC;
 
 public static class MotorDijkstra
 {
-    public static ResultadoDijkstra Calcular(GrafoMatrizAdyacencia grafo, string origen)
+    public static ResultadoDijkstra Calcular(GrafoMatrizAdyacencia grafo, string nombreOrigen)
     {
         if (grafo == null) throw new ArgumentNullException(nameof(grafo));
-        if (string.IsNullOrWhiteSpace(origen))
-            throw new ArgumentException("El vértice de origen no puede estar vacío.", nameof(origen));
 
-        int u = grafo.IndiceDe(origen.Trim());
-        if (u < 0)
-            throw new ArgumentException($"El vértice de origen '{origen}' no existe en el grafo.", nameof(origen));
+        int indiceOrigen = grafo.IndiceDe(nombreOrigen);
+        if (indiceOrigen < 0) // Revisar caso limite
+        {
+            return new ResultadoDijkstra(grafo, -1, Array.Empty<int>(), Array.Empty<int>());
+        }
 
-        return Calcular(grafo, u);
+        return Calcular(grafo, indiceOrigen);
     }
 
     public static ResultadoDijkstra Calcular(GrafoMatrizAdyacencia grafo, int indiceOrigen)
     {
         if (grafo == null) throw new ArgumentNullException(nameof(grafo));
+
         int n = grafo.CantidadVertices;
-        if (indiceOrigen < 0 || indiceOrigen >= n)
-            throw new ArgumentOutOfRangeException(nameof(indiceOrigen), "Índice de origen fuera de rango.");
+        if (indiceOrigen < 0 || indiceOrigen >= n) // Revisar caso limite
+        {
+            return new ResultadoDijkstra(grafo, -1, Array.Empty<int>(), Array.Empty<int>());
+        }
 
-        string verticeOrigen = grafo.ObtenerVertice(indiceOrigen);
-
+        // Inicializar listas
         int[] dist = new int[n];
         bool[] visitado = new bool[n];
-        int[] previo = new int[n];
+        int[] padre = new int[n];
 
         for (int i = 0; i < n; i++)
         {
-            dist[i] = GrafoMatrizAdyacencia.Infinito;
-            visitado[i] = false;
-            previo[i] = -1;
+            dist[i] = GrafoMatrizAdyacencia.Infinito; // No vamos a saber las distancias hasta que empezemos a recorrer
+            visitado[i] = false; // No hemos alistado nada
+            padre[i] = -1; // nadie ha descubierto al valor, entonces no tiene padre
         }
 
-        dist[indiceOrigen] = 0;
+        dist[indiceOrigen] = 0; // El origen no tiene distancia
 
-        for (int paso = 0; paso < n - 1; paso++)
+        // Algoritmo dijkstra
+        for (int paso = 0; paso < n; paso++) // ir viendo pasos
         {
-            int minVal = GrafoMatrizAdyacencia.Infinito;
-            int minIdx = -1;
+            // Seleccionar el siguiente NODO
+            int u = -1;
+            int menorDist = GrafoMatrizAdyacencia.Infinito;
 
             for (int i = 0; i < n; i++)
             {
-                if (!visitado[i] && dist[i] < minVal)
+                if (!visitado[i] && dist[i] < menorDist) // Buscar el nodo NO visitado mas barato
                 {
-                    minVal = dist[i];
-                    minIdx = i;
+                    menorDist = dist[i];
+                    u = i;
                 }
             }
 
-            if (minIdx == -1) break;
-            visitado[minIdx] = true;
+            if (u == -1) break;
 
-            for (int j = 0; j < n; j++)
+            visitado[u] = true; // Lo marcamos como visitado
+
+            // Exploracion y relajacion de aristas
+            for (int v = 0; v < n; v++)
             {
-                if (!visitado[j] && grafo.ExisteArista(minIdx, j))
+                int peso = grafo.ObtenerPeso(u, v); // revisar del nodo fijado U, todas sus columnas (de la matriz de adyacencia)
+
+                if (!visitado[v] && peso < GrafoMatrizAdyacencia.Infinito) // Los que ya fueron visitados se ignoran puesto que ya tienen una distancia minima fijada
                 {
-                    int peso = grafo.ObtenerPeso(minIdx, j);
-                    if (dist[minIdx] + peso < dist[j])
+                    int nuevaDist = dist[u] + peso;
+
+                    if (nuevaDist < dist[v]) // Si la distancia es menor a la distancia anterior
                     {
-                        dist[j] = dist[minIdx] + peso;
-                        previo[j] = minIdx;
+                        dist[v] = nuevaDist; // se cambian
+                        padre[v] = u; // v tiene un nuevo padre, ya que se encontro una ruta mas corta desde u
                     }
                 }
             }
         }
 
-        return new ResultadoDijkstra(indiceOrigen, verticeOrigen, dist, previo, visitado, n);
-    }
-
-    public static ResultadoDijkstra Calcular(int[,] matrizPesos, int cantidadVertices, int indiceOrigen)
-    {
-        if (matrizPesos == null) throw new ArgumentNullException(nameof(matrizPesos));
-        int n = cantidadVertices;
-        if (indiceOrigen < 0 || indiceOrigen >= n)
-            throw new ArgumentOutOfRangeException(nameof(indiceOrigen), "Índice de origen fuera de rango.");
-
-        int[] dist = new int[n];
-        bool[] visitado = new bool[n];
-        int[] previo = new int[n];
-
-        for (int i = 0; i < n; i++)
-        {
-            dist[i] = GrafoMatrizAdyacencia.Infinito;
-            visitado[i] = false;
-            previo[i] = -1;
-        }
-
-        dist[indiceOrigen] = 0;
-
-        for (int paso = 0; paso < n - 1; paso++)
-        {
-            int minVal = GrafoMatrizAdyacencia.Infinito;
-            int minIdx = -1;
-
-            for (int i = 0; i < n; i++)
-            {
-                if (!visitado[i] && dist[i] < minVal)
-                {
-                    minVal = dist[i];
-                    minIdx = i;
-                }
-            }
-
-            if (minIdx == -1) break;
-            visitado[minIdx] = true;
-
-            for (int j = 0; j < n; j++)
-            {
-                int peso = matrizPesos[minIdx, j];
-                if (!visitado[j] && peso > 0 && peso < GrafoMatrizAdyacencia.Infinito)
-                {
-                    if (dist[minIdx] + peso < dist[j])
-                    {
-                        dist[j] = dist[minIdx] + peso;
-                        previo[j] = minIdx;
-                    }
-                }
-            }
-        }
-
-        return new ResultadoDijkstra(indiceOrigen, "", dist, previo, visitado, n);
+        return new ResultadoDijkstra(grafo, indiceOrigen, dist, padre);
     }
 }
