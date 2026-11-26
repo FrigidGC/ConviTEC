@@ -248,52 +248,9 @@ public class ServicioGrafoDistribucion
             };
         }
 
-        int n = _grafo.CantidadVertices;
-        int[] dist = new int[n];
-        bool[] visitado = new bool[n];
-        int[] previo = new int[n];
+        ResultadoDijkstra dijkstra = MotorDijkstra.Calcular(_grafo, u);
 
-        for (int i = 0; i < n; i++)
-        {
-            dist[i] = GrafoMatrizAdyacencia.Infinito;
-            visitado[i] = false;
-            previo[i] = -1;
-        }
-
-        dist[u] = 0;
-
-        for (int paso = 0; paso < n - 1; paso++)
-        {
-            int minVal = GrafoMatrizAdyacencia.Infinito;
-            int minIdx = -1;
-
-            for (int i = 0; i < n; i++)
-            {
-                if (!visitado[i] && dist[i] < minVal)
-                {
-                    minVal = dist[i];
-                    minIdx = i;
-                }
-            }
-
-            if (minIdx == -1 || minIdx == v) break;
-            visitado[minIdx] = true;
-
-            for (int j = 0; j < n; j++)
-            {
-                if (!visitado[j] && _grafo.ExisteArista(minIdx, j))
-                {
-                    int peso = _grafo.ObtenerPeso(minIdx, j);
-                    if (dist[minIdx] + peso < dist[j])
-                    {
-                        dist[j] = dist[minIdx] + peso;
-                        previo[j] = minIdx;
-                    }
-                }
-            }
-        }
-
-        if (dist[v] >= GrafoMatrizAdyacencia.Infinito)
+        if (!dijkstra.ExisteRutaHacia(v))
         {
             return new ResultadoRuta
             {
@@ -304,34 +261,19 @@ public class ServicioGrafoDistribucion
             };
         }
 
-        var caminoPila = new ArregloDinamico<int>(n);
-        for (int curr = v; curr != -1; curr = previo[curr])
-        {
-            caminoPila.Agregar(curr);
-        }
-
-        int cant = caminoPila.Cantidad;
-        var recorrido = new string[cant];
-        for (int i = 0; i < cant; i++)
-        {
-            recorrido[i] = _grafo.ObtenerVertice(caminoPila[cant - 1 - i]);
-        }
-
-        var codigos = new string[cant - 1];
-        for (int i = 0; i < cant - 1; i++)
-        {
-            codigos[i] = _grafo.ObtenerCodigoRuta(recorrido[i], recorrido[i + 1]);
-        }
+        string[] recorrido = dijkstra.ReconstruirCamino(v, _grafo);
+        string[] codigos = dijkstra.ObtenerCodigosRutas(v, _grafo);
+        int tiempoTotal = dijkstra.ObtenerDistancia(v);
 
         return new ResultadoRuta
         {
             ExisteRuta = true,
             Origen = o,
             Destino = d,
-            TiempoTotalMin = dist[v],
+            TiempoTotalMin = tiempoTotal,
             RecorridoUbicaciones = recorrido,
             CodigosRutas = codigos,
-            Mensaje = $"Ruta óptima calculada: {dist[v]} minutos ({string.Join(" -> ", recorrido)})."
+            Mensaje = $"Ruta óptima calculada: {tiempoTotal} minutos ({string.Join(" -> ", recorrido)})."
         };
     }
 
