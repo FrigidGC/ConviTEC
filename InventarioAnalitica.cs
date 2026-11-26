@@ -77,12 +77,44 @@ public static class OrdenadorMergeSort
 }
 
 /// <summary>
+/// Resultado del cálculo del Producto Estrella de una sede (mayor ingreso económico generado).
+/// </summary>
+public sealed class ResumenProductoEstrella
+{
+    public bool HayDatos { get; set; }
+    public string Codigo { get; set; } = "";
+    public string Nombre { get; set; } = "";
+    public int UnidadesVendidas { get; set; }
+    public decimal PrecioUnitario { get; set; }
+    public decimal IngresoTotalGenerado { get; set; }
+
+    public string AJson() =>
+        new JsonEscritor().AbrirObjeto()
+            .Campo("hayDatos", HayDatos)
+            .Campo("codigo", Codigo)
+            .Campo("nombre", Nombre)
+            .Campo("unidadesVendidas", UnidadesVendidas)
+            .Campo("precioUnitario", PrecioUnitario)
+            .Campo("ingresoTotalGenerado", IngresoTotalGenerado)
+            .CerrarObjeto().ToString();
+}
+
+/// <summary>
 /// Administra el historial local de ventas entregadas por la sede sobre ListaDoblementeEnlazada,
-/// calcula ingresos acumulados y persiste ventas.json sin colecciones ni serializadores externos.
+/// calcula ingresos acumulados, Producto Estrella, ranking de Peores Pedidos y persiste ventas.json.
 /// </summary>
 public sealed class ServicioEstadisticasSede
 {
     private const string FormatoFecha = "yyyy-MM-dd HH:mm:ss";
+
+    private sealed class AcumuladoProducto
+    {
+        public string Codigo = "";
+        public string Nombre = "";
+        public int Unidades;
+        public decimal UltimoPrecioUnitario;
+        public decimal IngresoAcumulado;
+    }
 
     private readonly string _codigoSede;
     private readonly ListaDoblementeEnlazada<Venta> _ventas = new();
@@ -220,6 +252,136 @@ public sealed class ServicioEstadisticasSede
         }
     }
 
+    /// <summary>
+    /// Identifica el artículo con mayor ingreso generado en la sede (suma de cantidad * precioUnitario),
+    /// agrupando los detalles sobre nuestro propio ArbolAVL en O(log k) por código de producto.
+    /// </summary>
+    public ResumenProductoEstrella ObtenerProductoEstrella()
+    {
+        ResumenProductoEstrella[] ranking = ObtenerRankingProductos();
+        return ranking.Length > 0 ? ranking[0] : new ResumenProductoEstrella { HayDatos = false };
+    }
+
+    /// <summary>
+    /// Devuelve todos los productos vendidos por la sede ordenados de mayor a menor ingreso mediante MergeSort.
+    /// </summary>
+    public ResumenProductoEstrella[] ObtenerRankingProductos()
+    {
+        var acumulador = new ArbolAVL<AcumuladoProducto>();
+
+        lock (_lock)
+        {
+            Venta[] ventas = _ventas.AArreglo();
+            for (int i = 0; i < ventas.Length; i++)
+            {
+                DetallePedido[] detalles = ventas[i].Detalles;
+                if (detalles == null) continue;
+
+                for (int j = 0; j < detalles.Length; j++)
+                {
+                    DetallePedido? d = detalles[j];
+                    if (d == null || string.IsNullOrWhiteSpace(d.CodigoProducto) || d.Cantidad <= 0)
+                        continue;
+
+                    string codigo = d.CodigoProducto.Trim();
+                    decimal precio = d.PrecioUnitario < 0m ? 0m : d.PrecioUnitario;
+                    decimal subtotal = d.Cantidad * precio;
+
+                    if (acumulador.IntentarBuscar(codigo, out AcumuladoProducto? acc))
+                    {
+                        acc.Unidades += d.Cantidad;
+                        acc.IngresoAcumulado += subtotal;
+                        if (!string.IsNullOrWhiteSpace(d.NombreProducto))
+                            acc.Nombre = d.NombreProducto.Trim();
+                        if (precio > 0m)
+                            acc.UltimoPrecioUnitario = precio;
+                    }
+                    else
+                    {
+                        acumulador.InsertarOActualizar(codigo, new AcumuladoProducto
+                        {
+                            Codigo = codigo,
+                            Nombre = d.NombreProducto?.Trim() ?? "",
+                            Unidades = d.Cantidad,
+                            UltimoPrecioUnitario = precio,
+                            IngresoAcumulado = subtotal
+                        });
+                    }
+                }
+            }
+        }
+
+        if (acumulador.EstaVacio) return Array.Empty<ResumenProductoEstrella>();
+
+        AcumuladoProducto[] lista = acumulador.RecorridoInOrden();
+        var resumenes = new ResumenProductoEstrella[lista.Length];
+        for (int i = 0; i < lista.Length; i++)
+        {
+            AcumuladoProducto a = lista[i];
+            resumenes[i] = new ResumenProductoEstrella
+            {
+                HayDatos = true,
+                Codigo = a.Codigo,
+                Nombre = a.Nombre,
+                UnidadesVendidas = a.Unidades,
+                PrecioUnitario = a.UltimoPrecioUnitario,
+                IngresoTotalGenerado = a.IngresoAcumulado
+            };
+        }
+
+        if (resumenes.Length > 1)
+        {
+            OrdenadorMergeSort.Ordenar(resumenes, CompararProductoMayorIngreso);
+        }
+
+        return resumenes;
+    }
+
+    /// <summary>
+    /// Retorna las ventas de la sede ordenadas ascendentemente por Rendimiento (MontoTotal / TiempoAcumuladoMin)
+    /// mediante MergeSort propio, colocando primero los pedidos menos rentables por minuto de recorrido.
+    /// </summary>
+    public Venta[] ObtenerPeoresPedidos(int limite = 0)
+    {
+        Venta[] ventas = ObtenerHistorialVentas();
+        if (ventas.Length == 0) return ventas;
+
+        if (ventas.Length > 1)
+        {
+            OrdenadorMergeSort.Ordenar(ventas, CompararPeorRendimiento);
+        }
+
+        if (limite > 0 && limite < ventas.Length)
+        {
+            var recorte = new Venta[limite];
+            Array.Copy(ventas, recorte, limite);
+            return recorte;
+        }
+
+        return ventas;
+    }
+
+    public string ObtenerResumenVentasJson()
+    {
+        Venta[] ventas = ObtenerHistorialVentas();
+        decimal ingresos = 0m;
+        for (int i = 0; i < ventas.Length; i++) ingresos += ventas[i].MontoTotal;
+
+        var w = new JsonEscritor().AbrirObjeto()
+            .Campo("ingresosTotalesSede", ingresos)
+            .Propiedad("ventas");
+        EscribirArregloVentas(w, ventas);
+        return w.CerrarObjeto().ToString();
+    }
+
+    public string PeoresPedidosAJson(int limite = 0)
+    {
+        Venta[] peores = ObtenerPeoresPedidos(limite);
+        var w = new JsonEscritor();
+        EscribirArregloVentas(w, peores);
+        return w.ToString();
+    }
+
     public void Limpiar()
     {
         lock (_lock)
@@ -232,8 +394,14 @@ public sealed class ServicioEstadisticasSede
     public string AJson()
     {
         Venta[] ventas = ObtenerHistorialVentas();
-        var w = new JsonEscritor().AbrirArreglo();
+        var w = new JsonEscritor();
+        EscribirArregloVentas(w, ventas);
+        return w.ToString();
+    }
 
+    private static void EscribirArregloVentas(JsonEscritor w, Venta[] ventas)
+    {
+        w.AbrirArreglo();
         for (int i = 0; i < ventas.Length; i++)
         {
             Venta v = ventas[i];
@@ -263,8 +431,30 @@ public sealed class ServicioEstadisticasSede
 
             w.CerrarArreglo().CerrarObjeto();
         }
+        w.CerrarArreglo();
+    }
 
-        return w.CerrarArreglo().ToString();
+    private static int CompararProductoMayorIngreso(ResumenProductoEstrella a, ResumenProductoEstrella b)
+    {
+        int cmpIngreso = b.IngresoTotalGenerado.CompareTo(a.IngresoTotalGenerado);
+        if (cmpIngreso != 0) return cmpIngreso;
+
+        int cmpUnidades = b.UnidadesVendidas.CompareTo(a.UnidadesVendidas);
+        if (cmpUnidades != 0) return cmpUnidades;
+
+        return string.Compare(a.Codigo, b.Codigo, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static int CompararPeorRendimiento(Venta a, Venta b)
+    {
+        int cmpRend = a.Rendimiento.CompareTo(b.Rendimiento);
+        if (cmpRend != 0) return cmpRend;
+
+        // A igual rendimiento, es peor el pedido que acumuló más tiempo de vehículo
+        int cmpTiempo = b.TiempoAcumuladoMin.CompareTo(a.TiempoAcumuladoMin);
+        if (cmpTiempo != 0) return cmpTiempo;
+
+        return a.MontoTotal.CompareTo(b.MontoTotal);
     }
 
     public int CargarDesdeJson(string json)
@@ -414,5 +604,112 @@ public sealed class ServicioEstadisticasSede
             });
         }
         return res.AArreglo();
+    }
+}
+
+
+/// <summary>
+/// Suite de verificación integral del módulo Árbol AVL, Inventario Local, MergeSort y Analítica de Ventas.
+/// </summary>
+public static class PruebasInventarioAnalitica
+{
+    public static int Ejecutar()
+    {
+        int ok = 0, fallos = 0;
+
+        void Verificar(bool condicion, string descripcion)
+        {
+            if (condicion)
+            {
+                ok++;
+                Console.WriteLine($"  [OK] {descripcion}");
+            }
+            else
+            {
+                fallos++;
+                Console.WriteLine($"  [FALLO] {descripcion}");
+            }
+        }
+
+        Console.WriteLine("\n=== 1. Árbol AVL autobalanceado (rotaciones, borrado y filtros) ===");
+        var avl = new ArbolAVL<int>();
+        for (int i = 1; i <= 63; i++) avl.InsertarOActualizar($"P{i:D3}", i);
+        Verificar(avl.Cantidad == 63 && avl.Altura <= 7 && avl.EstaBalanceado(), "63 códigos secuenciales mantienen altura O(log n) y balance AVL");
+
+        for (int i = 2; i <= 40; i += 2) avl.Eliminar($"P{i:D3}");
+        Verificar(avl.Cantidad == 43 && avl.EstaBalanceado(), "Eliminaciones múltiples preservan invariante AVL");
+        Verificar(avl.Filtrar(v => v > 50).Length == 13, "Filtrado en in-orden sin LINQ");
+
+        Console.WriteLine("\n=== 2. InventarioLocal (reservas transaccionales por pedido y JSON) ===");
+        var inv = new InventarioLocal();
+        inv.IncorporarStock(new Producto { Codigo = "P001", Nombre = "Café Britt 340g", Categoria = "Bebidas", PrecioUnitario = 4500 }, 5);
+        inv.IncorporarStock(new Producto { Codigo = "P002", Nombre = "Galletas Pozuelo", Categoria = "Snacks", PrecioUnitario = 1500 }, 12);
+
+        int apartadas = inv.ReservarDisponibleParaPedido("PED-SJO-01", "P001", 8);
+        Verificar(apartadas == 5 && inv.ObtenerDisponible("P001") == 0, "Reserva parcial consume las 5 unidades locales disponibles");
+        Verificar(inv.LiberarReservaPedido("PED-SJO-01") && inv.ObtenerDisponible("P001") == 5, "Rollback por pedido restaura existencias locales");
+
+        inv.ReservarDisponibleParaPedido("PED-SJO-02", "P001", 3);
+        Verificar(inv.ConfirmarReservaPedido("PED-SJO-02") && inv.ObtenerDisponible("P001") == 2, "Confirmación por pedido descuenta definitivamente");
+
+        var invCopia = new InventarioLocal();
+        invCopia.CargarDesdeJson(inv.AJson());
+        Verificar(invCopia.CantidadProductos == 2 && invCopia.ObtenerDisponible("P001") == 2, "Ida y vuelta JSON de inventario.json");
+
+        Console.WriteLine("\n=== 3. Producto Estrella y Peores Pedidos (MergeSort propio) ===");
+        var stats = new ServicioEstadisticasSede("SJO");
+        Verificar(!stats.ObtenerProductoEstrella().HayDatos && stats.ObtenerPeoresPedidos().Length == 0, "Estado inicial vacío seguro");
+
+        // Escenario oficial: Pedidos en Heredia (20 min) y Cartago (20 + 65 = 85 min acumulados)
+        stats.RegistrarVentaEntregada(new Pedido
+        {
+            IdPedido = "PED-SJO-0001",
+            DestinoEntrega = "Heredia",
+            Detalles = new[]
+            {
+                new DetallePedido { CodigoProducto = "P001", NombreProducto = "Café Britt 340g", Cantidad = 2, PrecioUnitario = 5000, SedeProveedora = "SJO" }
+            }
+        }, 20); // Monto 10000 / 20 min = 500 ₡/min
+
+        stats.RegistrarVentaEntregada(new Pedido
+        {
+            IdPedido = "PED-SJO-0002",
+            DestinoEntrega = "Heredia",
+            Detalles = new[]
+            {
+                new DetallePedido { CodigoProducto = "P002", NombreProducto = "Galletas Pozuelo", Cantidad = 4, PrecioUnitario = 1500, SedeProveedora = "SJO" }
+            }
+        }, 20); // Monto 6000 / 20 min = 300 ₡/min
+
+        stats.RegistrarVentaEntregada(new Pedido
+        {
+            IdPedido = "PED-SJO-0003",
+            DestinoEntrega = "Cartago",
+            Detalles = new[]
+            {
+                new DetallePedido { CodigoProducto = "P001", NombreProducto = "Café Britt 340g", Cantidad = 2, PrecioUnitario = 5000, SedeProveedora = "SJO" },
+                new DetallePedido { CodigoProducto = "P003", NombreProducto = "Arroz Tío Pelón", Cantidad = 2, PrecioUnitario = 3500, SedeProveedora = "ALA" }
+            }
+        }, 85); // Monto 17000 / 85 min = 200 ₡/min
+
+        ResumenProductoEstrella estrella = stats.ObtenerProductoEstrella();
+        // P001 vendió 4 unidades * 5000 = 20000; P003 = 7000; P002 = 6000
+        Verificar(estrella.HayDatos && estrella.Codigo == "P001" && estrella.UnidadesVendidas == 4 && estrella.IngresoTotalGenerado == 20000m,
+            $"Producto Estrella correcto: {estrella.Codigo} ({estrella.UnidadesVendidas} uds, ₡{estrella.IngresoTotalGenerado})");
+
+        Venta[] peores = stats.ObtenerPeoresPedidos();
+        Verificar(peores.Length == 3 &&
+                  peores[0].IdPedido == "PED-SJO-0003" && peores[0].Rendimiento == 200m &&
+                  peores[1].IdPedido == "PED-SJO-0002" && peores[1].Rendimiento == 300m &&
+                  peores[2].IdPedido == "PED-SJO-0001" && peores[2].Rendimiento == 500m,
+            $"Ranking Peores Pedidos ordenado ascendentemente con MergeSort ({peores[0].Rendimiento}, {peores[1].Rendimiento}, {peores[2].Rendimiento} ₡/min)");
+
+        Verificar(JsonNodo.IntentarParsear(estrella.AJson(), out var jEstrella) && jEstrella.Cadena("codigo") == "P001",
+            "Contrato JSON de /api/estadisticas/producto-estrella válido");
+        Verificar(JsonNodo.IntentarParsear(stats.ObtenerResumenVentasJson(), out var jVentas) && jVentas.Decimal("ingresosTotalesSede") == 33000m,
+            "Contrato JSON de /api/estadisticas/ventas válido");
+
+        Console.WriteLine($"\nRESULTADO INVENTARIO Y ANALÍTICA: {ok}/{ok + fallos} verificaciones correctas.");
+        return fallos == 0 ? 0 : 1;
     }
 }
