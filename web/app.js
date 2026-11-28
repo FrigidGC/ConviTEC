@@ -174,6 +174,140 @@ async function vistaCatalogo() {
     </div>`;
 }
 
+// ----- Realizar pedido -----
+let catalogoPedido = [];
+
+async function vistaNuevoPedido() {
+  catalogoPedido = await Api.catalogoGlobal();
+  const destinos = await Api.destinos();
+
+  if (catalogoPedido.length === 0) {
+    return `<h2>Realizar pedido</h2>
+      <div class="tarjeta vacio">No hay productos en el catálogo.</div>`;
+  }
+
+  const filas = catalogoPedido.map(p => {
+    let total = 0;
+    for (let i = 0; i < CODIGOS_SEDES.length; i++) total += p.existencias[CODIGOS_SEDES[i]] || 0;
+    const local = p.existencias[sede.codigo] || 0;
+    return `
+      <tr ${atributosFila(p)}>
+        <td>${esc(p.codigo)}</td>
+        <td>${esc(p.nombre)}</td>
+        <td class="num">${colones(p.precio)}</td>
+        <td class="num">${etiquetaCantidad(local)}</td>
+        <td class="num"><b>${total}</b></td>
+        <td class="num">
+          <input class="cantidad" type="number" min="0" max="${total}" step="1" value="0"
+                 data-codigo="${esc(p.codigo)}" data-precio="${p.precio}" ${total === 0 ? "disabled" : ""}>
+        </td>
+      </tr>`;
+  }).join("");
+
+  const opciones = destinos.map(d =>
+    `<option value="${esc(d.nombre)}">${esc(d.nombre)}${d.esSede ? " (sede)" : ""}</option>`
+  ).join("");
+
+  return `
+    <h2>Realizar pedido · ${esc(sede.nombre)}</h2>
+    <div class="tarjeta">
+      ${controlesFiltro(catalogoPedido)}
+      <div class="tabla-scroll">
+        <table>
+          <thead><tr>
+            <th>Código</th><th>Nombre</th><th class="num">Precio</th>
+            <th class="num">En esta sede</th><th class="num">En todas las sedes</th>
+            <th class="num">Cantidad</th>
+          </tr></thead>
+          <tbody>${filas}</tbody>
+        </table>
+      </div>
+      <div id="sin-resultados" class="vacio" hidden>No hay productos que coincidan.</div>
+
+      <div class="bloque-pedido">
+        <div>
+          <label for="destino">Punto de entrega</label>
+          <select id="destino">
+            <option value="">Seleccione un destino</option>
+            ${opciones}
+          </select>
+        </div>
+        <button id="btn-pedido" class="boton" type="button">Registrar pedido</button>
+        <div class="total-pedido">Total: <b id="total-pedido">${colones(0)}</b></div>
+      </div>
+      <div id="resultado-pedido"></div>
+    </div>`;
+}
+
+function leerItemsPedido() {
+  const items = [];
+  document.querySelectorAll(".cantidad").forEach(input => {
+    const texto = input.value.trim();
+    if (texto === "" || Number(texto) === 0) return;
+    items.push({ codigo: input.dataset.codigo, cantidad: Number(texto) });
+  });
+  return items;
+}
+
+function actualizarTotalPedido() {
+  let total = 0;
+  document.querySelectorAll(".cantidad").forEach(input => {
+    const cantidad = Number(input.value);
+    if (Number.isFinite(cantidad) && cantidad > 0) total += cantidad * Number(input.dataset.precio);
+  });
+  document.getElementById("total-pedido").textContent = colones(total);
+}
+
+function htmlResultado(res) {
+  if (!res.aceptado) {
+    return `<div class="resultado error"><b>Pedido rechazado.</b> ${esc(res.mensaje)}</div>`;
+  }
+  const p = res.pedido;
+  const filas = p.detalle.map(d => `
+    <tr>
+      <td>${esc(d.nombre)}</td>
+      <td class="num">${d.cantidad}</td>
+      <td class="num">${colones(d.precio)}</td>
+      <td>${d.origenes.map(o => esc(SEDES_SIMULADAS[o.sede].nombre) + " (" + o.cantidad + ")").join(", ")}</td>
+    </tr>`).join("");
+  return `
+    <div class="resultado ok">
+      <b>Pedido aceptado.</b> Código ${esc(p.id)} · Destino: ${esc(p.destino)} · Total: ${colones(p.total)}
+      <div class="tabla-scroll"><table>
+        <thead><tr><th>Producto</th><th class="num">Cantidad</th><th class="num">Precio</th><th>Sale de</th></tr></thead>
+        <tbody>${filas}</tbody>
+      </table></div>
+    </div>`;
+}
+
+async function enviarPedido() {
+  const boton = document.getElementById("btn-pedido");
+  const destino = document.getElementById("destino").value;
+  const items = leerItemsPedido();
+
+  boton.disabled = true;
+  try {
+    const res = await Api.crearPedido(sede.codigo, destino, items);
+    boton.disabled = false;
+    if (res.aceptado) {
+      // Se vuelve a dibujar el formulario para mostrar las existencias actualizadas.
+      document.getElementById("contenido").innerHTML = await vistaNuevoPedido();
+      activarPedido();
+    }
+    document.getElementById("resultado-pedido").innerHTML = htmlResultado(res);
+  } catch (error) {
+    document.getElementById("resultado-pedido").innerHTML =
+      `<div class="resultado error">Error al registrar el pedido: ${esc(error.message)}</div>`;
+    boton.disabled = false;
+  }
+}
+
+function activarPedido() {
+  activarFiltro();
+  document.querySelectorAll(".cantidad").forEach(i => i.addEventListener("input", actualizarTotalPedido));
+  document.getElementById("btn-pedido").addEventListener("click", enviarPedido);
+}
+
 const VISTAS = [
   { grupo: "Consultas" },
   { id: "inventario", texto: "Inventario local", render: vistaInventario, despues: activarFiltro },
@@ -184,7 +318,7 @@ const VISTAS = [
   { id: "estrella", texto: "Producto estrella", render: pendiente("Producto estrella", 5) },
   { id: "peores", texto: "Peores pedidos", render: pendiente("Peores pedidos", 5) },
   { grupo: "Operaciones" },
-  { id: "nuevo-pedido", texto: "Realizar pedido", render: pendiente("Realizar pedido", 3) },
+  { id: "nuevo-pedido", texto: "Realizar pedido", render: vistaNuevoPedido, despues: activarPedido },
   { id: "entregas", texto: "Entregas y recorrido", render: pendiente("Entregas y recorrido", 6) },
   { id: "agregar-stock", texto: "Agregar unidades", render: pendiente("Agregar unidades", 7) },
 ];
