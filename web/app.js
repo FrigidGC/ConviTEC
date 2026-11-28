@@ -308,13 +308,107 @@ function activarPedido() {
   document.getElementById("btn-pedido").addEventListener("click", enviarPedido);
 }
 
+// ----- Pedidos pendientes, historial de pedidos y de ventas -----
+function fechaHora(iso) {
+  return new Date(iso).toLocaleString("es-CR", { dateStyle: "short", timeStyle: "short" });
+}
+
+function htmlDetalle(pedido) {
+  const items = pedido.detalle.map(d =>
+    `<li>${esc(d.nombre)} × ${d.cantidad} <small>(${colones(d.precio)} c/u)</small></li>`
+  ).join("");
+  return `<ul class="detalle">${items}</ul>`;
+}
+
+function htmlSedes(pedido) {
+  return pedido.sedesParticipantes.map(c => esc(SEDES_SIMULADAS[c].nombre)).join(", ");
+}
+
+function etiquetaEstado(estado) {
+  return `<span class="etiqueta estado-${esc(estado.toLowerCase())}">${esc(estado)}</span>`;
+}
+
+async function vistaPendientes() {
+  const pedidos = await Api.pedidosPendientes(sede.codigo);
+  if (pedidos.length === 0) {
+    return `<h2>Pedidos pendientes</h2>
+      <div class="tarjeta vacio">No hay pedidos pendientes de entrega.</div>`;
+  }
+  const filas = pedidos.map(p => `
+    <tr>
+      <td>${esc(p.id)}</td>
+      <td>${fechaHora(p.fecha)}</td>
+      <td>${esc(p.destino)}</td>
+      <td>${htmlDetalle(p)}</td>
+      <td>${htmlSedes(p)}</td>
+      <td class="num">${colones(p.total)}</td>
+    </tr>`).join("");
+  return `
+    <h2>Pedidos pendientes · ${esc(sede.nombre)}</h2>
+    <div class="tarjeta"><div class="tabla-scroll"><table>
+      <thead><tr><th>Pedido</th><th>Fecha</th><th>Destino</th><th>Productos</th><th>Sedes</th><th class="num">Total</th></tr></thead>
+      <tbody>${filas}</tbody>
+    </table></div></div>`;
+}
+
+async function vistaHistorialPedidos() {
+  const pedidos = await Api.pedidosDeSede(sede.codigo);
+  if (pedidos.length === 0) {
+    return `<h2>Historial de pedidos</h2>
+      <div class="tarjeta vacio">Esta sede no ha registrado pedidos.</div>`;
+  }
+  const filas = pedidos.map(p => `
+    <tr>
+      <td>${esc(p.id)}</td>
+      <td>${fechaHora(p.fecha)}</td>
+      <td>${etiquetaEstado(p.estado)}</td>
+      <td>${esc(p.destino)}</td>
+      <td>${htmlDetalle(p)}</td>
+      <td>${htmlSedes(p)}</td>
+      <td class="num">${colones(p.total)}</td>
+    </tr>`).join("");
+  return `
+    <h2>Historial de pedidos · ${esc(sede.nombre)}</h2>
+    <div class="tarjeta"><div class="tabla-scroll"><table>
+      <thead><tr><th>Pedido</th><th>Fecha</th><th>Estado</th><th>Destino</th><th>Productos</th><th>Sedes</th><th class="num">Total</th></tr></thead>
+      <tbody>${filas}</tbody>
+    </table></div></div>`;
+}
+
+async function vistaHistorialVentas() {
+  const ventas = await Api.ventas(sede.codigo);
+  if (ventas.length === 0) {
+    return `<h2>Historial de ventas</h2>
+      <div class="tarjeta vacio">Esta sede aún no tiene ventas registradas.</div>`;
+  }
+  let ingresos = 0;
+  const filas = ventas.map(v => {
+    ingresos += v.total;
+    return `
+    <tr>
+      <td>${fechaHora(v.fecha)}</td>
+      <td>${esc(v.id)}</td>
+      <td>${esc(v.destino)}</td>
+      <td>${htmlDetalle(v)}</td>
+      <td class="num">${colones(v.total)}</td>
+    </tr>`;
+  }).join("");
+  return `
+    <h2>Historial de ventas · ${esc(sede.nombre)}</h2>
+    <div class="tarjeta"><div class="tabla-scroll"><table>
+      <thead><tr><th>Fecha</th><th>Pedido</th><th>Destino</th><th>Productos vendidos</th><th class="num">Monto total</th></tr></thead>
+      <tbody>${filas}</tbody>
+    </table></div>
+    <div class="resumen">${ventas.length} ventas · Ingresos: <b>${colones(ingresos)}</b></div></div>`;
+}
+
 const VISTAS = [
   { grupo: "Consultas" },
   { id: "inventario", texto: "Inventario local", render: vistaInventario, despues: activarFiltro },
   { id: "catalogo", texto: "Catálogo global", render: vistaCatalogo, despues: activarFiltro },
-  { id: "pendientes", texto: "Pedidos pendientes", render: pendiente("Pedidos pendientes", 4) },
-  { id: "historial-pedidos", texto: "Historial de pedidos", render: pendiente("Historial de pedidos", 4) },
-  { id: "historial-ventas", texto: "Historial de ventas", render: pendiente("Historial de ventas", 4) },
+  { id: "pendientes", texto: "Pedidos pendientes", render: vistaPendientes },
+  { id: "historial-pedidos", texto: "Historial de pedidos", render: vistaHistorialPedidos },
+  { id: "historial-ventas", texto: "Historial de ventas", render: vistaHistorialVentas },
   { id: "estrella", texto: "Producto estrella", render: pendiente("Producto estrella", 5) },
   { id: "peores", texto: "Peores pedidos", render: pendiente("Peores pedidos", 5) },
   { grupo: "Operaciones" },

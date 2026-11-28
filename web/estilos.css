@@ -128,3 +128,11 @@ th.sede-actual, td.sede-actual { background: #fff4e8; font-weight: bold; }
 .resultado.ok { background: #e8f5ec; border-color: var(--ok); }
 .resultado.error { background: #fde8e8; border-color: var(--error); }
 .resultado table { margin-top: 10px; background: #fff; }
+
+
+.etiqueta.estado-entregado { background: #e8f5ec; color: var(--ok); }
+.etiqueta.estado-pendiente { background: #fff4e0; color: #b45309; }
+.etiqueta.estado-cancelado { background: #fde8e8; color: var(--error); }
+
+.detalle { margin: 0; padding-left: 18px; }
+.resumen { margin-top: 14px; text-align: right; font-size: 16px; }

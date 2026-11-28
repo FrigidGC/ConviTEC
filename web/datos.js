@@ -47,7 +47,49 @@ const UBICACIONES_SIMULADAS = [
 ];
 
 // Pedidos creados durante esta sesión (los usa el commit 4).
-const PEDIDOS_SIMULADOS = [];
+// Crea un pedido de prueba. items = [[codigo, cantidad], ...]
+// "tiempo" es el tiempo de traslado en minutos (solo para entregados).
+function pedidoSimulado(id, codigoSede, estado, fecha, destino, items, tiempo) {
+  const detalle = [];
+  let total = 0;
+  for (let i = 0; i < items.length; i++) {
+    const p = PRODUCTOS_SIMULADOS.find(x => x.codigo === items[i][0]);
+    const cantidad = items[i][1];
+    total += p.precio * cantidad;
+    detalle.push({
+      codigo: p.codigo,
+      nombre: p.nombre,
+      cantidad: cantidad,
+      precio: p.precio,
+      origenes: [{ sede: codigoSede, cantidad: cantidad }],
+    });
+  }
+  return {
+    id: id,
+    fecha: fecha,
+    estado: estado,
+    sede: codigoSede,
+    destino: destino,
+    detalle: detalle,
+    total: total,
+    sedesParticipantes: [codigoSede],
+    tiempo: tiempo,
+  };
+}
+
+// Pedidos de ejemplo, en orden cronológico. Los nuevos se agregan al final.
+const PEDIDOS_SIMULADOS = [
+  pedidoSimulado("PED-S01", "SJO", "Entregado", "2026-11-20T11:00:00", "Cartago", [["P001", 10], ["P004", 5]], 45),
+  pedidoSimulado("PED-S02", "SJO", "Entregado", "2026-11-21T15:00:00", "Heredia", [["P009", 6], ["P010", 4]], 20),
+  pedidoSimulado("PED-S03", "SJO", "Entregado", "2026-11-23T11:00:00", "Turrialba", [["P002", 8], ["P012", 3]], 105),
+  pedidoSimulado("PED-S04", "SJO", "Entregado", "2026-11-25T15:00:00", "Guápiles", [["P003", 5]], 70),
+  pedidoSimulado("PED-S05", "SJO", "Cancelado", "2026-11-26T09:30:00", "Cañas", [["P001", 2]], null),
+  pedidoSimulado("PED-S06", "SJO", "Pendiente", "2026-11-27T10:15:00", "Paraíso", [["P005", 6]], null),
+  pedidoSimulado("PED-S07", "ALA", "Entregado", "2026-11-22T11:00:00", "Heredia", [["P004", 10], ["P008", 4]], 20),
+  pedidoSimulado("PED-S08", "ALA", "Pendiente", "2026-11-27T09:00:00", "Orotina", [["P012", 5]], null),
+  pedidoSimulado("PED-S09", "LIM", "Entregado", "2026-11-24T15:00:00", "Siquirres", [["P009", 8]], 65),
+  pedidoSimulado("PED-S10", "LIB", "Entregado", "2026-11-24T11:00:00", "Cañas", [["P001", 12], ["P002", 6]], 65),
+];
 let contadorPedidos = 1;
 
 function componenteDeSede(codigoSede) {
@@ -179,5 +221,27 @@ const Api = {
     PEDIDOS_SIMULADOS.push(pedido);
 
     return { aceptado: true, mensaje: "Pedido aceptado.", pedido: pedido };
+  },
+
+  // Pedidos de una sede, del más reciente al más antiguo.
+  // soloEstado es opcional: "Pendiente", "Entregado", etc.
+  async pedidosDeSede(codigoSede, soloEstado) {
+    const resultado = [];
+    for (let i = PEDIDOS_SIMULADOS.length - 1; i >= 0; i--) {
+      const p = PEDIDOS_SIMULADOS[i];
+      if (p.sede !== codigoSede) continue;
+      if (soloEstado && p.estado !== soloEstado) continue;
+      resultado.push(p);
+    }
+    return resultado;
+  },
+
+  async pedidosPendientes(codigoSede) {
+    return this.pedidosDeSede(codigoSede, "Pendiente");
+  },
+
+  // Las ventas son los pedidos entregados.
+  async ventas(codigoSede) {
+    return this.pedidosDeSede(codigoSede, "Entregado");
   },
 };
