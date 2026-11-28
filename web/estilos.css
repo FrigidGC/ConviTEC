@@ -73,3 +73,31 @@ main h2 { margin-top: 0; color: var(--azul); }
 table { width: 100%; border-collapse: collapse; }
 th, td { padding: 8px 10px; text-align: left; border-bottom: 1px solid #e5e7eb; }
 th { background: var(--azul-claro); }
+
+[hidden] { display: none !important; }
+
+.filtros { display: flex; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; }
+.filtros input, .filtros select {
+  padding: 8px 10px;
+  border: 1px solid #cfd4dc;
+  border-radius: 6px;
+  font-size: 14px;
+}
+.filtros input { flex: 1; min-width: 220px; }
+
+.num { text-align: right; }
+.vacio { padding: 16px; text-align: center; color: #6b7280; }
+
+.etiqueta {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 10px;
+  font-size: 12px;
+  background: var(--azul-claro);
+  color: var(--azul);
+}
+.etiqueta.agotado { background: #fde8e8; color: var(--error); }
+.etiqueta.bajo { background: #fff4e0; color: #b45309; }
+
+th.sede-actual, td.sede-actual { background: #fff4e8; font-weight: bold; }
+.tabla-scroll { overflow-x: auto; }

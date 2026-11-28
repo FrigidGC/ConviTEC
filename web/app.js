@@ -15,19 +15,169 @@ function obtenerSede() {
 
 const sede = obtenerSede();
 
+// ===== Utilidades =====
+function esc(texto) {
+  const mapa = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+  return String(texto).replace(/[&<>"']/g, c => mapa[c]);
+}
+
+function colones(monto) {
+  return "₡" + Number(monto).toLocaleString("es-CR");
+}
+
+// Categorías en orden de aparición (sin ordenar, para no usar sort en la web).
+function categoriasDe(productos) {
+  const categorias = [];
+  for (let i = 0; i < productos.length; i++) {
+    if (!categorias.includes(productos[i].categoria)) categorias.push(productos[i].categoria);
+  }
+  return categorias;
+}
+
+function etiquetaCantidad(cantidad) {
+  if (cantidad === 0) return `<span class="etiqueta agotado">Agotado</span>`;
+  if (cantidad <= 10) return `<span class="etiqueta bajo">${cantidad}</span>`;
+  return String(cantidad);
+}
+
+function controlesFiltro(productos) {
+  const opciones = categoriasDe(productos)
+    .map(c => `<option value="${esc(c)}">${esc(c)}</option>`)
+    .join("");
+  return `
+    <div class="filtros">
+      <input id="buscar" type="search" placeholder="Buscar por código, nombre o descripción">
+      <select id="filtro-categoria">
+        <option value="">Todas las categorías</option>
+        ${opciones}
+      </select>
+    </div>`;
+}
+
+function atributosFila(p) {
+  const texto = (p.codigo + " " + p.nombre + " " + p.descripcion).toLowerCase();
+  return `data-texto="${esc(texto)}" data-categoria="${esc(p.categoria)}"`;
+}
+
+function activarFiltro() {
+  const buscar = document.getElementById("buscar");
+  const categoria = document.getElementById("filtro-categoria");
+  const aviso = document.getElementById("sin-resultados");
+  const filas = document.querySelectorAll("tbody tr[data-texto]");
+  if (!buscar || !categoria) return;
+
+  function aplicar() {
+    const q = buscar.value.trim().toLowerCase();
+    const c = categoria.value;
+    let visibles = 0;
+    filas.forEach(fila => {
+      const coincide =
+        (q === "" || fila.dataset.texto.includes(q)) &&
+        (c === "" || fila.dataset.categoria === c);
+      fila.hidden = !coincide;
+      if (coincide) visibles++;
+    });
+    aviso.hidden = visibles !== 0;
+  }
+
+  buscar.addEventListener("input", aplicar);
+  categoria.addEventListener("change", aplicar);
+}
+
 // ===== Vistas =====
-// Cada vista es una función que devuelve el HTML de su pantalla.
-// En los siguientes commits se reemplaza el marcador de cada una.
+// Cada vista tiene render() (devuelve el HTML, puede ser async)
+// y, opcionalmente, despues() que se ejecuta cuando el HTML ya está en pantalla.
 function pendiente(titulo, commit) {
   return () => `
     <h2>${titulo}</h2>
     <div class="tarjeta">Pantalla pendiente (commit ${commit}).</div>`;
 }
 
+async function vistaInventario() {
+  const productos = await Api.inventarioLocal(sede.codigo);
+  if (productos.length === 0) {
+    return `<h2>Inventario local</h2>
+      <div class="tarjeta vacio">Esta sede no tiene productos registrados.</div>`;
+  }
+
+  const filas = productos.map(p => `
+    <tr ${atributosFila(p)}>
+      <td>${esc(p.codigo)}</td>
+      <td>${esc(p.nombre)}</td>
+      <td><span class="etiqueta">${esc(p.categoria)}</span></td>
+      <td class="num">${colones(p.precio)}</td>
+      <td class="num">${etiquetaCantidad(p.cantidad)}</td>
+    </tr>`).join("");
+
+  return `
+    <h2>Inventario local · ${esc(sede.nombre)}</h2>
+    <div class="tarjeta">
+      ${controlesFiltro(productos)}
+      <div class="tabla-scroll">
+        <table>
+          <thead><tr>
+            <th>Código</th><th>Nombre</th><th>Categoría</th>
+            <th class="num">Precio</th><th class="num">Cantidad</th>
+          </tr></thead>
+          <tbody>${filas}</tbody>
+        </table>
+      </div>
+      <div id="sin-resultados" class="vacio" hidden>No hay productos que coincidan.</div>
+    </div>`;
+}
+
+async function vistaCatalogo() {
+  const productos = await Api.catalogoGlobal();
+  if (productos.length === 0) {
+    return `<h2>Catálogo global</h2>
+      <div class="tarjeta vacio">No hay productos en el catálogo.</div>`;
+  }
+
+  const encabezados = CODIGOS_SEDES.map(c =>
+    `<th class="num ${c === sede.codigo ? "sede-actual" : ""}">${esc(SEDES_SIMULADAS[c].nombre)}</th>`
+  ).join("");
+
+  const filas = productos.map(p => {
+    let total = 0;
+    const celdas = CODIGOS_SEDES.map(c => {
+      const cantidad = p.existencias[c] || 0;
+      total += cantidad;
+      return `<td class="num ${c === sede.codigo ? "sede-actual" : ""}">${etiquetaCantidad(cantidad)}</td>`;
+    }).join("");
+
+    return `
+      <tr ${atributosFila(p)}>
+        <td>${esc(p.codigo)}</td>
+        <td>${esc(p.nombre)}</td>
+        <td><span class="etiqueta">${esc(p.categoria)}</span></td>
+        <td class="num">${colones(p.precio)}</td>
+        ${celdas}
+        <td class="num"><b>${total}</b></td>
+      </tr>`;
+  }).join("");
+
+  return `
+    <h2>Catálogo global</h2>
+    <div class="tarjeta">
+      ${controlesFiltro(productos)}
+      <div class="tabla-scroll">
+        <table>
+          <thead><tr>
+            <th>Código</th><th>Nombre</th><th>Categoría</th><th class="num">Precio</th>
+            ${encabezados}
+            <th class="num">Total</th>
+          </tr></thead>
+          <tbody>${filas}</tbody>
+        </table>
+      </div>
+      <div id="sin-resultados" class="vacio" hidden>No hay productos que coincidan.</div>
+    </div>`;
+}
+
 const VISTAS = [
   { grupo: "Consultas" },
-  { id: "inventario", texto: "Inventario local", render: pendiente("Inventario local", 2) },
-  { id: "catalogo", texto: "Catálogo global", render: pendiente("Catálogo global", 2) },
+  { id: "inventario", texto: "Inventario local", render: vistaInventario, despues: activarFiltro },
+  { id: "catalogo", texto: "Catálogo global", render: vistaCatalogo, despues: activarFiltro },
   { id: "pendientes", texto: "Pedidos pendientes", render: pendiente("Pedidos pendientes", 4) },
   { id: "historial-pedidos", texto: "Historial de pedidos", render: pendiente("Historial de pedidos", 4) },
   { id: "historial-ventas", texto: "Historial de ventas", render: pendiente("Historial de ventas", 4) },
@@ -49,14 +199,30 @@ function construirMenu() {
   ).join("");
 }
 
-function mostrarVista() {
+let tokenVista = 0; // evita que una pantalla lenta pise a la que se abrió después
+
+async function mostrarVista() {
   const id = location.hash.slice(1) || "inventario";
   const vista = VISTAS.find(v => v.id === id) || VISTAS.find(v => v.id === "inventario");
+  const contenido = document.getElementById("contenido");
+  const miToken = ++tokenVista;
 
-  document.getElementById("contenido").innerHTML = vista.render();
   document.querySelectorAll("#menu a").forEach(a =>
     a.classList.toggle("activo", a.dataset.id === vista.id)
   );
+  contenido.innerHTML = `<p>Cargando...</p>`;
+
+  try {
+    const html = await vista.render();
+    if (miToken !== tokenVista) return;
+    contenido.innerHTML = html;
+    if (vista.despues) vista.despues();
+  } catch (error) {
+    if (miToken !== tokenVista) return;
+    contenido.innerHTML = `
+      <h2>${esc(vista.texto)}</h2>
+      <div class="tarjeta aviso-error">No se pudo cargar la pantalla: ${esc(error.message)}</div>`;
+  }
 }
 
 // ===== Inicio =====
