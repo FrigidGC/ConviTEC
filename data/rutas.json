@@ -1,0 +1,17 @@
+[
+  { "codigo": "R01", "origen": "Liberia", "destino": "Cañas", "tiempoMin": 65 },
+  { "codigo": "R02", "origen": "Puntarenas", "destino": "Orotina", "tiempoMin": 45 },
+  { "codigo": "R03", "origen": "Puntarenas", "destino": "Alajuela", "tiempoMin": 80 },
+  { "codigo": "R04", "origen": "Orotina", "destino": "Alajuela", "tiempoMin": 55 },
+  { "codigo": "R05", "origen": "Alajuela", "destino": "San José", "tiempoMin": 35 },
+  { "codigo": "R06", "origen": "Alajuela", "destino": "Heredia", "tiempoMin": 20 },
+  { "codigo": "R07", "origen": "Heredia", "destino": "San José", "tiempoMin": 20 },
+  { "codigo": "R08", "origen": "San José", "destino": "Cartago", "tiempoMin": 45 },
+  { "codigo": "R09", "origen": "Cartago", "destino": "Paraíso", "tiempoMin": 15 },
+  { "codigo": "R10", "origen": "Paraíso", "destino": "Turrialba", "tiempoMin": 45 },
+  { "codigo": "R11", "origen": "San José", "destino": "Guápiles", "tiempoMin": 70 },
+  { "codigo": "R12", "origen": "Guápiles", "destino": "Siquirres", "tiempoMin": 55 },
+  { "codigo": "R13", "origen": "Siquirres", "destino": "Limón", "tiempoMin": 65 },
+  { "codigo": "R14", "origen": "Turrialba", "destino": "Limón", "tiempoMin": 75 },
+  { "codigo": "R15", "origen": "Guápiles", "destino": "Turrialba", "tiempoMin": 80 }
+]
