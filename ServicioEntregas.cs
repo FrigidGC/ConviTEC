@@ -190,9 +190,8 @@ public sealed class ServicioEntregas
 
             // El tiempo del tramo se suma una sola vez por visita; pedidos adicionales al mismo destino
             // (la ubicación actual ya es ese destino) tienen tramo 0.
-            int tramo = sig.TiempoTramoMin < 1 ? 1 : sig.TiempoTramoMin;
+            int tramo = sig.TiempoTramoMin;
             _acumuladoMin += tramo;
-            string origenTramo = _ubicacionActual;
             _ubicacionActual = sig.Destino;
 
             pedido.Estado = EstadoPedido.Entregado;
@@ -232,7 +231,6 @@ public sealed class ServicioEntregas
             {
                 ok.Mensaje += " Aún hay pedidos para este mismo destino en la misma visita.";
             }
-            _ = origenTramo;
             return ok;
         }
     }
