@@ -149,3 +149,13 @@ th.sede-actual, td.sede-actual { background: #fff4e8; font-weight: bold; }
 tr.peor td { background: #fdf0f0; }
 .etiqueta.peor { background: #fde8e8; color: var(--error); }
 .nota { color: #6b7280; font-size: 13px; margin-top: 12px; }
+
+
+.acciones { display: flex; gap: 12px; margin: 16px 0; flex-wrap: wrap; }
+.boton.secundario { background: #fff; color: var(--azul); border: 1px solid var(--azul); }
+.boton.secundario:hover { background: var(--azul-claro); }
+
+.estado-recorrido { display: flex; gap: 32px; flex-wrap: wrap; margin-bottom: 8px; }
+.estado-recorrido div { font-size: 14px; color: #6b7280; }
+.estado-recorrido b { display: block; font-size: 22px; color: var(--azul); }
+.camino { white-space: nowrap; }

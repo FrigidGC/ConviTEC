@@ -100,6 +100,108 @@ function rechazo(mensaje) {
   return { aceptado: false, mensaje: mensaje };
 }
 
+// ----- Grafo simulado (el real lo carga y calcula el backend) -----
+// [origen, destino, minutos], tomadas de la tabla del PDF.
+const RUTAS_SIMULADAS = [
+  ["Liberia", "Cañas", 65],
+  ["Puntarenas", "Orotina", 45],
+  ["Puntarenas", "Alajuela", 80],
+  ["Orotina", "Alajuela", 55],
+  ["Alajuela", "San José", 35],
+  ["Alajuela", "Heredia", 20],
+  ["San José", "Heredia", 20],
+  ["San José", "Cartago", 45],
+  ["Cartago", "Paraíso", 15],
+  ["Paraíso", "Turrialba", 45],
+  ["San José", "Guápiles", 70],
+  ["Guápiles", "Siquirres", 55],
+  ["Siquirres", "Limón", 65],
+  ["Turrialba", "Limón", 75],
+  ["Guápiles", "Turrialba", 80],
+];
+
+function indiceUbicacion(nombre) {
+  for (let i = 0; i < UBICACIONES_SIMULADAS.length; i++) {
+    if (UBICACIONES_SIMULADAS[i].nombre === nombre) return i;
+  }
+  return -1;
+}
+
+// Matriz de adyacencia no dirigida. Infinity = no hay ruta directa.
+function construirMatriz() {
+  const n = UBICACIONES_SIMULADAS.length;
+  const m = [];
+  for (let i = 0; i < n; i++) {
+    const fila = [];
+    for (let j = 0; j < n; j++) fila.push(i === j ? 0 : Infinity);
+    m.push(fila);
+  }
+  for (let k = 0; k < RUTAS_SIMULADAS.length; k++) {
+    const a = indiceUbicacion(RUTAS_SIMULADAS[k][0]);
+    const b = indiceUbicacion(RUTAS_SIMULADAS[k][1]);
+    m[a][b] = RUTAS_SIMULADAS[k][2];
+    m[b][a] = RUTAS_SIMULADAS[k][2];
+  }
+  return m;
+}
+const MATRIZ_SIMULADA = construirMatriz();
+
+// Dijkstra simple sobre la matriz. Devuelve tiempos mínimos y predecesores.
+function dijkstraSimulado(origen) {
+  const n = UBICACIONES_SIMULADAS.length;
+  const dist = [];
+  const previo = [];
+  const visitado = [];
+  for (let i = 0; i < n; i++) {
+    dist.push(Infinity);
+    previo.push(-1);
+    visitado.push(false);
+  }
+  dist[origen] = 0;
+
+  for (let paso = 0; paso < n; paso++) {
+    let u = -1;
+    for (let i = 0; i < n; i++) {
+      if (!visitado[i] && dist[i] !== Infinity && (u === -1 || dist[i] < dist[u])) u = i;
+    }
+    if (u === -1) break;
+    visitado[u] = true;
+    for (let v = 0; v < n; v++) {
+      if (v === u || MATRIZ_SIMULADA[u][v] === Infinity) continue;
+      if (dist[u] + MATRIZ_SIMULADA[u][v] < dist[v]) {
+        dist[v] = dist[u] + MATRIZ_SIMULADA[u][v];
+        previo[v] = u;
+      }
+    }
+  }
+  return { dist: dist, previo: previo };
+}
+
+// Nombres de las ubicaciones desde el origen hasta el destino, en orden.
+function caminoHasta(previo, destino) {
+  const camino = [];
+  let actual = destino;
+  while (actual !== -1) {
+    camino.unshift(UBICACIONES_SIMULADAS[actual].nombre);
+    actual = previo[actual];
+  }
+  return camino;
+}
+
+// Estado del recorrido de cada sede (en memoria).
+const RECORRIDOS = {};
+function recorridoDe(codigoSede) {
+  if (!RECORRIDOS[codigoSede]) {
+    // SEDES_SIMULADAS está definida en app.js y ya existe cuando se llama.
+    RECORRIDOS[codigoSede] = {
+      actual: SEDES_SIMULADAS[codigoSede].nombre,
+      tiempoTotal: 0,
+      pasos: [],
+    };
+  }
+  return RECORRIDOS[codigoSede];
+}
+
 const Api = {
   // Productos de una sede con su cantidad local.
   async inventarioLocal(codigoSede) {
@@ -264,5 +366,84 @@ const Api = {
       }
     }
     return acumulado;
+  },
+
+  // Estado de la pantalla de entregas: ubicación actual, pasos hechos
+  // y pedidos pendientes con su tiempo desde la ubicación actual (null = inalcanzable).
+  async estadoEntregas(codigoSede) {
+    const r = recorridoDe(codigoSede);
+    const pendientes = await this.pedidosPendientes(codigoSede);
+    const { dist } = dijkstraSimulado(indiceUbicacion(r.actual));
+    const filas = [];
+    for (let i = 0; i < pendientes.length; i++) {
+      const d = indiceUbicacion(pendientes[i].destino);
+      const t = d === -1 ? Infinity : dist[d];
+      filas.push({ pedido: pendientes[i], minutos: t === Infinity ? null : t });
+    }
+    return { actual: r.actual, tiempoTotal: r.tiempoTotal, pasos: r.pasos, pendientes: filas };
+  },
+
+  // Calcula la siguiente entrega: destino pendiente más cercano desde la ubicación actual.
+  async siguienteEntrega(codigoSede) {
+    const r = recorridoDe(codigoSede);
+    const pendientes = await this.pedidosPendientes(codigoSede);
+    if (pendientes.length === 0) {
+      return { terminado: true, motivo: "No hay pedidos pendientes de entrega.", tiempoTotal: r.tiempoTotal, inalcanzables: [] };
+    }
+
+    const { dist, previo } = dijkstraSimulado(indiceUbicacion(r.actual));
+    let mejor = -1;
+    const inalcanzables = [];
+    for (let i = 0; i < pendientes.length; i++) {
+      const d = indiceUbicacion(pendientes[i].destino);
+      if (d === -1 || dist[d] === Infinity) {
+        if (!inalcanzables.includes(pendientes[i].destino)) inalcanzables.push(pendientes[i].destino);
+        continue;
+      }
+      if (mejor === -1 || dist[d] < dist[mejor]) mejor = d;
+    }
+
+    if (mejor === -1) {
+      return {
+        terminado: true,
+        motivo: "Los pedidos restantes no son alcanzables desde " + r.actual + ".",
+        tiempoTotal: r.tiempoTotal,
+        inalcanzables: inalcanzables,
+      };
+    }
+
+    const nombreDestino = UBICACIONES_SIMULADAS[mejor].nombre;
+    r.tiempoTotal += dist[mejor];
+
+    // Todos los pedidos con ese destino se entregan en la misma visita.
+    const entregados = [];
+    for (let i = 0; i < pendientes.length; i++) {
+      if (pendientes[i].destino === nombreDestino) {
+        pendientes[i].estado = "Entregado";
+        pendientes[i].tiempo = r.tiempoTotal;
+        entregados.push(pendientes[i].id);
+      }
+    }
+
+    const paso = {
+      desde: r.actual,
+      hasta: nombreDestino,
+      camino: caminoHasta(previo, mejor),
+      tiempo: dist[mejor],
+      acumulado: r.tiempoTotal,
+      pedidos: entregados,
+    };
+    r.pasos.push(paso);
+    r.actual = nombreDestino;
+    return { terminado: false, paso: paso, inalcanzables: inalcanzables };
+  },
+
+  // Vuelve el vehículo a la sede y pone el tiempo en 0 (no deshace entregas).
+  async reiniciarRecorrido(codigoSede) {
+    const r = recorridoDe(codigoSede);
+    r.actual = SEDES_SIMULADAS[codigoSede].nombre;
+    r.tiempoTotal = 0;
+    r.pasos = [];
+    return r;
   },
 };

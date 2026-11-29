@@ -512,6 +512,110 @@ async function vistaPeores() {
     </div>`;
 }
 
+// ----- Entregas y recorrido -----
+let avisoEntrega = ""; // mensaje del último cálculo, se muestra una sola vez
+
+async function vistaEntregas() {
+  const e = await Api.estadoEntregas(sede.codigo);
+  const aviso = avisoEntrega;
+  avisoEntrega = "";
+
+  const filasPend = e.pendientes.map(f => `
+    <tr>
+      <td>${esc(f.pedido.id)}</td>
+      <td>${esc(f.pedido.destino)}</td>
+      <td>${htmlDetalle(f.pedido)}</td>
+      <td class="num">${colones(f.pedido.total)}</td>
+      <td class="num">${f.minutos === null
+        ? `<span class="etiqueta agotado">Inalcanzable</span>`
+        : f.minutos + " min"}</td>
+    </tr>`).join("");
+
+  const pendientes = e.pendientes.length === 0
+    ? `<div class="vacio">No hay pedidos pendientes de entrega.</div>`
+    : `<div class="tabla-scroll"><table>
+        <thead><tr><th>Pedido</th><th>Destino</th><th>Productos</th>
+          <th class="num">Total</th><th class="num">Desde ${esc(e.actual)}</th></tr></thead>
+        <tbody>${filasPend}</tbody>
+      </table></div>`;
+
+  const filasPasos = e.pasos.map((p, i) => `
+    <tr>
+      <td>${i + 1}</td>
+      <td class="camino">${p.camino.map(esc).join(" → ")}</td>
+      <td>${p.pedidos.map(esc).join(", ")}</td>
+      <td class="num">${p.tiempo} min</td>
+      <td class="num"><b>${p.acumulado} min</b></td>
+    </tr>`).join("");
+
+  const recorrido = e.pasos.length === 0
+    ? `<div class="vacio">Todavía no se ha entregado nada en este recorrido.</div>`
+    : `<div class="tabla-scroll"><table>
+        <thead><tr><th>#</th><th>Camino</th><th>Pedidos entregados</th>
+          <th class="num">Tramo</th><th class="num">Acumulado</th></tr></thead>
+        <tbody>${filasPasos}</tbody>
+      </table></div>`;
+
+  return `
+    <h2>Entregas y recorrido · ${esc(sede.nombre)}</h2>
+    <div class="tarjeta">
+      <div class="estado-recorrido">
+        <div>Ubicación actual<b>${esc(e.actual)}</b></div>
+        <div>Tiempo total del recorrido<b>${e.tiempoTotal} min</b></div>
+        <div>Pedidos pendientes<b>${e.pendientes.length}</b></div>
+      </div>
+      <div class="acciones">
+        <button id="btn-siguiente" class="boton" type="button"
+          ${e.pendientes.length === 0 ? "disabled" : ""}>Calcular siguiente entrega</button>
+        <button id="btn-reiniciar" class="boton secundario" type="button">Nuevo recorrido (volver a la sede)</button>
+      </div>
+      ${aviso}
+      <h3>Pedidos pendientes</h3>
+      ${pendientes}
+      <h3>Recorrido</h3>
+      ${recorrido}
+    </div>`;
+}
+
+async function refrescarEntregas() {
+  document.getElementById("contenido").innerHTML = await vistaEntregas();
+  activarEntregas();
+}
+
+async function calcularSiguiente() {
+  document.getElementById("btn-siguiente").disabled = true;
+  try {
+    const res = await Api.siguienteEntrega(sede.codigo);
+    if (res.terminado) {
+      const lista = res.inalcanzables.length > 0
+        ? ` Destinos inalcanzables: ${res.inalcanzables.map(esc).join(", ")}.` : "";
+      avisoEntrega = `<div class="resultado ok"><b>Recorrido finalizado.</b> ${esc(res.motivo)}
+        Tiempo total: ${res.tiempoTotal} min.${lista}</div>`;
+    } else {
+      const p = res.paso;
+      const lista = res.inalcanzables.length > 0
+        ? ` Quedan destinos inalcanzables: ${res.inalcanzables.map(esc).join(", ")}.` : "";
+      avisoEntrega = `<div class="resultado ok"><b>Entrega realizada en ${esc(p.hasta)}</b>
+        (${p.tiempo} min de tramo, ${p.acumulado} min acumulados). Pedidos: ${p.pedidos.map(esc).join(", ")}.${lista}</div>`;
+    }
+    await refrescarEntregas();
+  } catch (error) {
+    avisoEntrega = `<div class="resultado error">Error al calcular la entrega: ${esc(error.message)}</div>`;
+    await refrescarEntregas();
+  }
+}
+
+async function nuevoRecorrido() {
+  await Api.reiniciarRecorrido(sede.codigo);
+  avisoEntrega = "";
+  await refrescarEntregas();
+}
+
+function activarEntregas() {
+  document.getElementById("btn-siguiente").addEventListener("click", calcularSiguiente);
+  document.getElementById("btn-reiniciar").addEventListener("click", nuevoRecorrido);
+}
+
 const VISTAS = [
   { grupo: "Consultas" },
   { id: "inventario", texto: "Inventario local", render: vistaInventario, despues: activarFiltro },
@@ -523,7 +627,7 @@ const VISTAS = [
   { id: "peores", texto: "Peores pedidos", render: vistaPeores },
   { grupo: "Operaciones" },
   { id: "nuevo-pedido", texto: "Realizar pedido", render: vistaNuevoPedido, despues: activarPedido },
-  { id: "entregas", texto: "Entregas y recorrido", render: pendiente("Entregas y recorrido", 6) },
+  { id: "entregas", texto: "Entregas y recorrido", render: vistaEntregas, despues: activarEntregas },
   { id: "agregar-stock", texto: "Agregar unidades", render: pendiente("Agregar unidades", 7) },
 ];
 
