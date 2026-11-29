@@ -402,6 +402,116 @@ async function vistaHistorialVentas() {
     <div class="resumen">${ventas.length} ventas · Ingresos: <b>${colones(ingresos)}</b></div></div>`;
 }
 
+// ----- Producto estrella y peores pedidos -----
+// Insertion sort propio (no se usa Array.sort). "menor(a, b)" dice si a va antes que b.
+// Es estable: los empates conservan el orden en que llegaron.
+function ordenarInsercion(lista, menor) {
+  const r = lista.slice();
+  for (let i = 1; i < r.length; i++) {
+    const actual = r[i];
+    let j = i - 1;
+    while (j >= 0 && menor(actual, r[j])) {
+      r[j + 1] = r[j];
+      j--;
+    }
+    r[j + 1] = actual;
+  }
+  return r;
+}
+
+async function vistaEstrella() {
+  const productos = await Api.ingresosPorProducto(sede.codigo);
+  if (productos.length === 0) {
+    return `<h2>Producto estrella</h2>
+      <div class="tarjeta vacio">Esta sede aún no tiene ventas, no hay producto estrella.</div>`;
+  }
+
+  // Mayor ingreso primero.
+  const ranking = ordenarInsercion(productos, (a, b) => a.ingresos > b.ingresos);
+  const maximo = ranking[0].ingresos;
+
+  const ganadores = [];
+  for (let i = 0; i < ranking.length; i++) {
+    if (ranking[i].ingresos === maximo) ganadores.push(ranking[i]);
+  }
+
+  const tarjetas = ganadores.map(g => `
+    <div class="tarjeta estrella">
+      <h3>★ ${esc(g.nombre)}</h3>
+      <p class="monto">${colones(g.ingresos)}</p>
+      <p>${g.unidades} unidades vendidas × ${colones(g.ingresos / g.unidades)} c/u</p>
+    </div>`).join("");
+
+  const filas = ranking.map((p, i) => `
+    <tr>
+      <td>${i + 1}</td>
+      <td>${esc(p.codigo)}</td>
+      <td>${esc(p.nombre)}</td>
+      <td class="num">${p.unidades}</td>
+      <td class="num">${colones(p.ingresos)}</td>
+    </tr>`).join("");
+
+  return `
+    <h2>Producto estrella · ${esc(sede.nombre)}</h2>
+    ${ganadores.length > 1 ? `<p>Hay un empate en ingresos entre ${ganadores.length} productos.</p>` : ""}
+    ${tarjetas}
+    <div class="tarjeta" style="margin-top:16px">
+      <h3>Ranking de ingresos</h3>
+      <div class="tabla-scroll"><table>
+        <thead><tr><th>#</th><th>Código</th><th>Producto</th><th class="num">Unidades</th><th class="num">Ingresos</th></tr></thead>
+        <tbody>${filas}</tbody>
+      </table></div>
+    </div>`;
+}
+
+async function vistaPeores() {
+  const ventas = await Api.ventas(sede.codigo);
+
+  // Solo entran pedidos con tiempo de traslado válido (evita dividir entre 0).
+  const evaluados = [];
+  for (let i = 0; i < ventas.length; i++) {
+    const v = ventas[i];
+    if (typeof v.tiempo === "number" && v.tiempo > 0) {
+      evaluados.push({ pedido: v, rendimiento: v.total / v.tiempo });
+    }
+  }
+
+  if (evaluados.length === 0) {
+    return `<h2>Peores pedidos</h2>
+      <div class="tarjeta vacio">No hay pedidos entregados con tiempo de traslado para evaluar.</div>`;
+  }
+
+  // Menor rendimiento primero.
+  const ordenados = ordenarInsercion(evaluados, (a, b) => a.rendimiento < b.rendimiento);
+  const CANTIDAD_PEORES = 3;
+
+  const filas = ordenados.map((e, i) => {
+    const p = e.pedido;
+    const esPeor = i < CANTIDAD_PEORES;
+    return `
+      <tr class="${esPeor ? "peor" : ""}">
+        <td>${i + 1}</td>
+        <td>${esc(p.id)} ${esPeor ? `<span class="etiqueta peor">Peor</span>` : ""}</td>
+        <td>${fechaHora(p.fecha)}</td>
+        <td>${esc(p.destino)}</td>
+        <td class="num">${colones(p.total)}</td>
+        <td class="num">${p.tiempo} min</td>
+        <td class="num"><b>${colones(Math.round(e.rendimiento))}/min</b></td>
+      </tr>`;
+  }).join("");
+
+  return `
+    <h2>Peores pedidos · ${esc(sede.nombre)}</h2>
+    <div class="tarjeta">
+      <div class="tabla-scroll"><table>
+        <thead><tr><th>#</th><th>Pedido</th><th>Fecha</th><th>Destino</th>
+          <th class="num">Monto</th><th class="num">Traslado</th><th class="num">Rendimiento</th></tr></thead>
+        <tbody>${filas}</tbody>
+      </table></div>
+      <p class="nota">Rendimiento = monto de venta ÷ tiempo de traslado. Del menor al mayor; los ${CANTIDAD_PEORES} primeros se marcan como peores.</p>
+    </div>`;
+}
+
 const VISTAS = [
   { grupo: "Consultas" },
   { id: "inventario", texto: "Inventario local", render: vistaInventario, despues: activarFiltro },
@@ -409,8 +519,8 @@ const VISTAS = [
   { id: "pendientes", texto: "Pedidos pendientes", render: vistaPendientes },
   { id: "historial-pedidos", texto: "Historial de pedidos", render: vistaHistorialPedidos },
   { id: "historial-ventas", texto: "Historial de ventas", render: vistaHistorialVentas },
-  { id: "estrella", texto: "Producto estrella", render: pendiente("Producto estrella", 5) },
-  { id: "peores", texto: "Peores pedidos", render: pendiente("Peores pedidos", 5) },
+  { id: "estrella", texto: "Producto estrella", render: vistaEstrella },
+  { id: "peores", texto: "Peores pedidos", render: vistaPeores },
   { grupo: "Operaciones" },
   { id: "nuevo-pedido", texto: "Realizar pedido", render: vistaNuevoPedido, despues: activarPedido },
   { id: "entregas", texto: "Entregas y recorrido", render: pendiente("Entregas y recorrido", 6) },

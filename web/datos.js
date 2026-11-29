@@ -244,4 +244,25 @@ const Api = {
   async ventas(codigoSede) {
     return this.pedidosDeSede(codigoSede, "Entregado");
   },
+
+  // Ingresos por producto en una sede: [{ codigo, nombre, unidades, ingresos }]
+  // Sin ordenar; la pantalla se encarga de ordenar con su propio algoritmo.
+  async ingresosPorProducto(codigoSede) {
+    const ventas = await this.ventas(codigoSede);
+    const acumulado = [];
+    for (let i = 0; i < ventas.length; i++) {
+      const detalle = ventas[i].detalle;
+      for (let j = 0; j < detalle.length; j++) {
+        const d = detalle[j];
+        let fila = acumulado.find(a => a.codigo === d.codigo);
+        if (!fila) {
+          fila = { codigo: d.codigo, nombre: d.nombre, unidades: 0, ingresos: 0 };
+          acumulado.push(fila);
+        }
+        fila.unidades += d.cantidad;
+        fila.ingresos += d.cantidad * d.precio;
+      }
+    }
+    return acumulado;
+  },
 };

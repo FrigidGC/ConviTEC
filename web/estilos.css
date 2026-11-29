@@ -136,3 +136,16 @@ th.sede-actual, td.sede-actual { background: #fff4e8; font-weight: bold; }
 
 .detalle { margin: 0; padding-left: 18px; }
 .resumen { margin-top: 14px; text-align: right; font-size: 16px; }
+
+
+.estrella {
+  background: linear-gradient(135deg, #fff4e8, #fff);
+  border-left: 6px solid var(--acento);
+}
+.estrella h3 { margin: 0 0 6px; color: var(--azul); font-size: 24px; }
+.estrella .monto { font-size: 28px; font-weight: bold; color: var(--acento); }
+.estrella p { margin: 4px 0; }
+
+tr.peor td { background: #fdf0f0; }
+.etiqueta.peor { background: #fde8e8; color: var(--error); }
+.nota { color: #6b7280; font-size: 13px; margin-top: 12px; }
