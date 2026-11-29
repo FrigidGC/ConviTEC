@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 
 namespace ConviTEC;
 
@@ -6,7 +7,7 @@ public static class Program
 {
     public static int Main(string[] args)
     {
-        bool pruebaMensajeria = false, pruebaInventario = false, pruebaDijkstra = false, verboso = false;
+        bool pruebaMensajeria = false, pruebaInventario = false, pruebaDijkstra = false, pruebaApi = false, verboso = false;
         for (int i = 0; i < args.Length; i++)
         {
             if (args[i] is "--help" or "-h")
@@ -16,6 +17,7 @@ public static class Program
             }
             if (args[i] == "--prueba-mensajeria") pruebaMensajeria = true;
             if (args[i] == "--prueba-inventario") pruebaInventario = true;
+            if (args[i] == "--prueba-api") pruebaApi = true;
             if (args[i] == "--test-dijkstra") pruebaDijkstra = true;
             if (args[i] == "--verbose") verboso = true;
         }
@@ -29,12 +31,13 @@ public static class Program
             return PruebasMensajeria.EjecutarAsync(verboso).GetAwaiter().GetResult();
         if (pruebaInventario)
             return PruebasInventarioAnalitica.Ejecutar();
+        if (pruebaApi)
+            return PruebasApi.EjecutarAsync(verboso).GetAwaiter().GetResult();
 
         try
         {
             SedeConfig cfg = SedeConfig.DesdeArgs(args);
-            Console.WriteLine($"ConviTEC | Sede: {cfg.NombreSede} ({cfg.CodigoSede}) | HTTP :{cfg.PuertoHttp} | RabbitMQ {cfg.RabbitHost}:{cfg.RabbitPuerto} | Datos: {cfg.RutaDatosSede}");
-            return 0;
+            return EjecutarSede(cfg);
         }
         catch (ArgumentException ex)
         {
@@ -44,11 +47,44 @@ public static class Program
         }
     }
 
+    /// <summary>
+    /// Arranque real de una sede. Orden: configuración → carga de grafo y archivos → suscripción de mensajería →
+    /// servidor HTTP → conexión a RabbitMQ (aquí empieza a usarse RabbitMQ) → sincronización de inventario.
+    /// </summary>
+    private static int EjecutarSede(SedeConfig cfg)
+    {
+        Console.WriteLine($"ConviTEC | Sede: {cfg.NombreSede} ({cfg.CodigoSede}) | HTTP :{cfg.PuertoHttp} | RabbitMQ {cfg.RabbitHost}:{cfg.RabbitPuerto} | Datos: {cfg.RutaDatosSede}");
+
+        using AplicacionSede app = AplicacionSede.CrearConRabbit(cfg, Console.WriteLine);
+
+        app.IniciarMensajeria();
+        if (!app.IniciarHttp())
+        {
+            Console.Error.WriteLine($"No se pudo abrir el puerto HTTP {cfg.PuertoHttp}. Cierre el proceso que lo usa o elija otro con --puerto=.");
+            return 2;
+        }
+        app.IniciarConexionRabbit();
+
+        Console.WriteLine($"Sede lista. API en http://localhost:{cfg.PuertoHttp}/api/salud  (Ctrl+C para salir)");
+
+        using var salir = new ManualResetEventSlim(false);
+        Console.CancelKeyPress += (_, e) =>
+        {
+            e.Cancel = true;
+            salir.Set();
+        };
+        salir.Wait();
+
+        Console.WriteLine("Cerrando sede...");
+        return 0;
+    }
+
     private static void ImprimirUso()
     {
-        Console.WriteLine("Uso: ./run.sh [--sede=LIB|ALA|SJO|LIM] [--puerto=5001] [--rabbitHost=localhost] [--rabbitPuerto=5672] [--rabbitUser=guest] [--rabbitPass=guest] [--dataDir=data]");
-        Console.WriteLine("     ./run.sh --prueba-inventario              (prueba AVL, inventario local, MergeSort y analitica)");
-        Console.WriteLine("     ./run.sh --prueba-mensajeria [--verbose]   (prueba del protocolo de reservas en memoria, sin RabbitMQ)");
-        Console.WriteLine("     ./run.sh --test-dijkstra                  (prueba de grafo y rutas optimas Dijkstra)");
+        Console.WriteLine("Uso: dotnet run -- [--sede=LIB|ALA|SJO|LIM] [--puerto=5001] [--rabbitHost=localhost] [--rabbitPuerto=5672] [--rabbitUser=guest] [--rabbitPass=guest] [--dataDir=data]");
+        Console.WriteLine("     dotnet run -- --prueba-inventario              (prueba AVL, inventario local, MergeSort y analitica)");
+        Console.WriteLine("     dotnet run -- --prueba-mensajeria [--verbose]   (protocolo de reservas en memoria, sin RabbitMQ)");
+        Console.WriteLine("     dotnet run -- --prueba-api [--verbose]          (API REST de 4 sedes en memoria, sin RabbitMQ)");
+        Console.WriteLine("     dotnet run -- --test-dijkstra                  (prueba de grafo y rutas optimas Dijkstra)");
     }
 }
