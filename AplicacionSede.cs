@@ -103,14 +103,22 @@ public sealed class AplicacionSede : IDisposable
     private void BucleConexion()
     {
         bool avisoCaida = false;
+        bool estabaConectado = false;
         while (_activa)
         {
+            if (estabaConectado && !_gestor!.EstaConectado)
+            {
+                _log("[RABBIT] Conexión perdida. Se intentará reconectar...");
+                estabaConectado = false;
+            }
+
             if (!_gestor!.EstaConectado)
             {
                 if (_gestor.IntentarConectar(3000))
                 {
                     _log($"[RABBIT] Conectado a {Config.RabbitHost}:{Config.RabbitPuerto}. Cola local: {_gestor.ColaLocal}");
                     avisoCaida = false;
+                    estabaConectado = true;
                     try { SincronizarInicial(); }
                     catch (Exception ex) { _log($"[RABBIT] Error en sincronización inicial: {ex.Message}"); }
                 }

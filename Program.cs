@@ -65,6 +65,9 @@ public static class Program
         }
         app.IniciarConexionRabbit();
 
+        if (app.Http != null && app.Http.PrefijoEscucha.Contains("localhost"))
+            Console.WriteLine("AVISO: la API solo es accesible desde esta computadora. Para usarla desde otras máquinas ejecute configurar_red.ps1 como administrador.");
+
         Console.WriteLine($"Sede lista. API en http://localhost:{cfg.PuertoHttp}/api/salud  (Ctrl+C para salir)");
 
         using var salir = new ManualResetEventSlim(false);
