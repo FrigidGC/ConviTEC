@@ -616,6 +616,78 @@ function activarEntregas() {
   document.getElementById("btn-reiniciar").addEventListener("click", nuevoRecorrido);
 }
 
+// ----- Agregar unidades al inventario local -----
+let avisoStock = ""; // resultado del último registro, se muestra una sola vez
+
+async function vistaAgregarStock() {
+  const productos = await Api.catalogoGlobal();
+  const aviso = avisoStock;
+  avisoStock = "";
+
+  if (productos.length === 0) {
+    return `<h2>Agregar unidades</h2>
+      <div class="tarjeta vacio">No hay productos en el catálogo.</div>`;
+  }
+
+  const opciones = productos.map(p => {
+    const local = p.existencias[sede.codigo] || 0;
+    return `<option value="${esc(p.codigo)}">${esc(p.codigo)} · ${esc(p.nombre)} (en esta sede: ${local})</option>`;
+  }).join("");
+
+  return `
+    <h2>Agregar unidades · ${esc(sede.nombre)}</h2>
+    <div class="tarjeta">
+      <p>Registre las unidades que llegaron a esta sede. Si el producto aún no estaba en el inventario local, se registra.</p>
+      <div class="bloque-pedido">
+        <div>
+          <label for="stock-producto">Producto</label>
+          <select id="stock-producto">
+            <option value="">Seleccione un producto</option>
+            ${opciones}
+          </select>
+        </div>
+        <div>
+          <label for="stock-cantidad">Unidades a agregar</label>
+          <input id="stock-cantidad" class="cantidad" type="number" min="1" step="1" placeholder="0">
+        </div>
+        <button id="btn-stock" class="boton" type="button">Agregar al inventario</button>
+      </div>
+      <div id="resultado-stock">${aviso}</div>
+    </div>`;
+}
+
+async function enviarStock() {
+  const boton = document.getElementById("btn-stock");
+  const codigo = document.getElementById("stock-producto").value;
+  const texto = document.getElementById("stock-cantidad").value.trim();
+  const cantidad = texto === "" ? NaN : Number(texto);
+
+  boton.disabled = true;
+  try {
+    const res = await Api.agregarUnidades(sede.codigo, codigo, cantidad);
+    if (!res.aceptado) {
+      document.getElementById("resultado-stock").innerHTML =
+        `<div class="resultado error"><b>No se pudo agregar.</b> ${esc(res.mensaje)}</div>`;
+      boton.disabled = false;
+      return;
+    }
+    const nuevo = res.eraNuevo ? " El producto se registró por primera vez en esta sede." : "";
+    avisoStock = `<div class="resultado ok"><b>${esc(res.mensaje)}</b> ${esc(res.producto.nombre)}:
+      ${res.anterior} → <b>${res.nueva}</b> unidades.${nuevo}</div>`;
+    // Se vuelve a dibujar para mostrar las existencias actualizadas.
+    document.getElementById("contenido").innerHTML = await vistaAgregarStock();
+    activarStock();
+  } catch (error) {
+    document.getElementById("resultado-stock").innerHTML =
+      `<div class="resultado error">Error al agregar unidades: ${esc(error.message)}</div>`;
+    boton.disabled = false;
+  }
+}
+
+function activarStock() {
+  document.getElementById("btn-stock").addEventListener("click", enviarStock);
+}
+
 const VISTAS = [
   { grupo: "Consultas" },
   { id: "inventario", texto: "Inventario local", render: vistaInventario, despues: activarFiltro },
@@ -628,7 +700,7 @@ const VISTAS = [
   { grupo: "Operaciones" },
   { id: "nuevo-pedido", texto: "Realizar pedido", render: vistaNuevoPedido, despues: activarPedido },
   { id: "entregas", texto: "Entregas y recorrido", render: vistaEntregas, despues: activarEntregas },
-  { id: "agregar-stock", texto: "Agregar unidades", render: pendiente("Agregar unidades", 7) },
+  { id: "agregar-stock", texto: "Agregar unidades", render: vistaAgregarStock, despues: activarStock },
 ];
 
 // ===== Navegación =====

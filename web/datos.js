@@ -446,4 +446,30 @@ const Api = {
     r.pasos = [];
     return r;
   },
+
+  // Suma unidades al inventario local. Si el producto no estaba registrado
+  // en la sede, lo registra. Devuelve { aceptado, mensaje, ... }
+  async agregarUnidades(codigoSede, codigoProducto, cantidad) {
+    if (!codigoProducto) return rechazo("Debe seleccionar un producto.");
+    const producto = PRODUCTOS_SIMULADOS.find(p => p.codigo === codigoProducto);
+    if (!producto) return rechazo("El producto " + codigoProducto + " no existe en el catálogo.");
+    if (!Number.isInteger(cantidad) || cantidad <= 0) {
+      return rechazo("La cantidad debe ser un número entero mayor a cero.");
+    }
+
+    if (!EXISTENCIAS_SIMULADAS[codigoSede]) EXISTENCIAS_SIMULADAS[codigoSede] = {};
+    const existencias = EXISTENCIAS_SIMULADAS[codigoSede];
+    const eraNuevo = existencias[codigoProducto] === undefined;
+    const anterior = eraNuevo ? 0 : existencias[codigoProducto];
+    existencias[codigoProducto] = anterior + cantidad;
+
+    return {
+      aceptado: true,
+      mensaje: "Unidades agregadas.",
+      producto: producto,
+      anterior: anterior,
+      nueva: anterior + cantidad,
+      eraNuevo: eraNuevo,
+    };
+  },
 };
