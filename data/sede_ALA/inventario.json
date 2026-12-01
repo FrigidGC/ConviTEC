@@ -1,0 +1,58 @@
+[
+  {
+    "codigo": "P001",
+    "nombre": "Agua mineral 600 ml",
+    "descripcion": "Botella de agua mineral sin gas",
+    "categoria": "Bebidas",
+    "precioUnitario": 900,
+    "cantidadDisponible": 60
+  },
+  {
+    "codigo": "P003",
+    "nombre": "Jugo de naranja 1 L",
+    "descripcion": "Jugo natural en caja",
+    "categoria": "Bebidas",
+    "precioUnitario": 1800,
+    "cantidadDisponible": 18
+  },
+  {
+    "codigo": "P004",
+    "nombre": "Papas fritas 150 g",
+    "descripcion": "Bolsa de papas sabor original",
+    "categoria": "Snacks",
+    "precioUnitario": 1500,
+    "cantidadDisponible": 30
+  },
+  {
+    "codigo": "P005",
+    "nombre": "Galletas de chocolate",
+    "descripcion": "Paquete de 6 galletas",
+    "categoria": "Snacks",
+    "precioUnitario": 1200,
+    "cantidadDisponible": 22
+  },
+  {
+    "codigo": "P008",
+    "nombre": "Empanada de queso",
+    "descripcion": "Empanada horneada",
+    "categoria": "Panadería",
+    "precioUnitario": 1300,
+    "cantidadDisponible": 15
+  },
+  {
+    "codigo": "P010",
+    "nombre": "Yogurt de fresa 200 g",
+    "descripcion": "Yogurt cremoso",
+    "categoria": "Lácteos",
+    "precioUnitario": 950,
+    "cantidadDisponible": 9
+  },
+  {
+    "codigo": "P012",
+    "nombre": "Papel higiénico 4 rollos",
+    "descripcion": "Paquete doble hoja",
+    "categoria": "Aseo",
+    "precioUnitario": 2600,
+    "cantidadDisponible": 20
+  }
+]

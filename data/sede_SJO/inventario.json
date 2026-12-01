@@ -1,0 +1,90 @@
+[
+  {
+    "codigo": "P001",
+    "nombre": "Agua mineral 600 ml",
+    "descripcion": "Botella de agua mineral sin gas",
+    "categoria": "Bebidas",
+    "precioUnitario": 900,
+    "cantidadDisponible": 80
+  },
+  {
+    "codigo": "P002",
+    "nombre": "Refresco de cola 500 ml",
+    "descripcion": "Bebida gaseosa sabor cola",
+    "categoria": "Bebidas",
+    "precioUnitario": 1100,
+    "cantidadDisponible": 50
+  },
+  {
+    "codigo": "P003",
+    "nombre": "Jugo de naranja 1 L",
+    "descripcion": "Jugo natural en caja",
+    "categoria": "Bebidas",
+    "precioUnitario": 1800,
+    "cantidadDisponible": 35
+  },
+  {
+    "codigo": "P004",
+    "nombre": "Papas fritas 150 g",
+    "descripcion": "Bolsa de papas sabor original",
+    "categoria": "Snacks",
+    "precioUnitario": 1500,
+    "cantidadDisponible": 45
+  },
+  {
+    "codigo": "P005",
+    "nombre": "Galletas de chocolate",
+    "descripcion": "Paquete de 6 galletas",
+    "categoria": "Snacks",
+    "precioUnitario": 1200,
+    "cantidadDisponible": 40
+  },
+  {
+    "codigo": "P006",
+    "nombre": "Maní salado 100 g",
+    "descripcion": "Bolsa de maní tostado con sal",
+    "categoria": "Snacks",
+    "precioUnitario": 1000,
+    "cantidadDisponible": 28
+  },
+  {
+    "codigo": "P007",
+    "nombre": "Pan de molde",
+    "descripcion": "Pan blanco rebanado 500 g",
+    "categoria": "Panadería",
+    "precioUnitario": 2100,
+    "cantidadDisponible": 20
+  },
+  {
+    "codigo": "P009",
+    "nombre": "Leche entera 1 L",
+    "descripcion": "Leche pasteurizada en caja",
+    "categoria": "Lácteos",
+    "precioUnitario": 1250,
+    "cantidadDisponible": 60
+  },
+  {
+    "codigo": "P010",
+    "nombre": "Yogurt de fresa 200 g",
+    "descripcion": "Yogurt cremoso",
+    "categoria": "Lácteos",
+    "precioUnitario": 950,
+    "cantidadDisponible": 25
+  },
+  {
+    "codigo": "P011",
+    "nombre": "Jabón de manos 250 ml",
+    "descripcion": "Jabón líquido antibacterial",
+    "categoria": "Aseo",
+    "precioUnitario": 2300,
+    "cantidadDisponible": 14
+  },
+  {
+    "codigo": "P012",
+    "nombre": "Papel higiénico 4 rollos",
+    "descripcion": "Paquete doble hoja",
+    "categoria": "Aseo",
+    "precioUnitario": 2600,
+    "cantidadDisponible": 30
+  }
+]
