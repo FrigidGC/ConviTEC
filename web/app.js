@@ -1,19 +1,11 @@
-// ===== Configuración de la sede (temporal, datos simulados) =====
-// En el commit 8 esto se reemplaza por una consulta al backend.
-const SEDES_SIMULADAS = {
-  LIB: { codigo: "LIB", nombre: "Liberia" },
-  ALA: { codigo: "ALA", nombre: "Alajuela" },
-  SJO: { codigo: "SJO", nombre: "San José" },
-  LIM: { codigo: "LIM", nombre: "Limón" },
-};
+// ===== Configuración de la sede (desde el backend) =====
+let SEDES_POR_CODIGO = {};
+let CODIGOS_SEDES = [];
+let sede = { codigo: "", nombre: "" };
 
-// Para probar otra sede: index.html?sede=LIB
-function obtenerSede() {
-  const codigo = new URLSearchParams(location.search).get("sede") || "SJO";
-  return SEDES_SIMULADAS[codigo] || SEDES_SIMULADAS.SJO;
+function nombreSede(codigo) {
+  return (SEDES_POR_CODIGO[codigo] && SEDES_POR_CODIGO[codigo].nombre) || codigo;
 }
-
-const sede = obtenerSede();
 
 // ===== Utilidades =====
 function esc(texto) {
@@ -134,7 +126,7 @@ async function vistaCatalogo() {
   }
 
   const encabezados = CODIGOS_SEDES.map(c =>
-    `<th class="num ${c === sede.codigo ? "sede-actual" : ""}">${esc(SEDES_SIMULADAS[c].nombre)}</th>`
+    `<th class="num ${c === sede.codigo ? "sede-actual" : ""}">${esc(nombreSede(c))}</th>`
   ).join("");
 
   const filas = productos.map(p => {
@@ -268,7 +260,7 @@ function htmlResultado(res) {
       <td>${esc(d.nombre)}</td>
       <td class="num">${d.cantidad}</td>
       <td class="num">${colones(d.precio)}</td>
-      <td>${d.origenes.map(o => esc(SEDES_SIMULADAS[o.sede].nombre) + " (" + o.cantidad + ")").join(", ")}</td>
+      <td>${d.origenes.map(o => esc(nombreSede(o.sede)) + " (" + o.cantidad + ")").join(", ")}</td>
     </tr>`).join("");
   return `
     <div class="resultado ok">
@@ -321,7 +313,7 @@ function htmlDetalle(pedido) {
 }
 
 function htmlSedes(pedido) {
-  return pedido.sedesParticipantes.map(c => esc(SEDES_SIMULADAS[c].nombre)).join(", ");
+  return pedido.sedesParticipantes.map(c => esc(nombreSede(c))).join(", ");
 }
 
 function etiquetaEstado(estado) {
@@ -740,8 +732,28 @@ async function mostrarVista() {
 }
 
 // ===== Inicio =====
-document.getElementById("sede-nombre").textContent = "Sede " + sede.nombre;
-document.getElementById("sede-codigo").textContent = "Código: " + sede.codigo;
-construirMenu();
-window.addEventListener("hashchange", mostrarVista);
-mostrarVista();
+async function iniciar() {
+  construirMenu();
+  try {
+    const info = await Api.infoSede();
+    sede = info.actual;
+    CODIGOS_SEDES = [];
+    SEDES_POR_CODIGO = {};
+    for (let i = 0; i < info.sedes.length; i++) {
+      const s = info.sedes[i];
+      CODIGOS_SEDES.push(s.codigo);
+      SEDES_POR_CODIGO[s.codigo] = s;
+    }
+    document.getElementById("sede-nombre").textContent = "Sede " + sede.nombre;
+    document.getElementById("sede-codigo").textContent = "Código: " + sede.codigo;
+    window.addEventListener("hashchange", mostrarVista);
+    await mostrarVista();
+  } catch (error) {
+    document.getElementById("sede-nombre").textContent = "Sin conexión";
+    document.getElementById("sede-codigo").textContent = "";
+    document.getElementById("contenido").innerHTML =
+      `<div class="tarjeta aviso-error">No se pudo conectar con el backend de la sede: ${esc(error.message)}</div>`;
+  }
+}
+
+iniciar();
