@@ -31,6 +31,39 @@ public sealed class ResultadoEntrega
     public string[] Ruta { get; set; } = Array.Empty<string>();
 }
 
+public sealed class PasoEntrega
+{
+    public string Desde { get; set; } = "";
+    public string Hasta { get; set; } = "";
+    public string[] Camino { get; set; } = Array.Empty<string>();
+    public int TiempoTramoMin { get; set; }
+    public int TiempoAcumuladoMin { get; set; }
+    public string[] Pedidos { get; set; } = Array.Empty<string>();
+}
+
+public sealed class PendienteConTiempo
+{
+    public Pedido Pedido { get; set; } = new();
+    public int? Minutos { get; set; }
+}
+
+public sealed class EstadoEntregas
+{
+    public string UbicacionActual { get; set; } = "";
+    public int TiempoTotalMin { get; set; }
+    public PasoEntrega[] Pasos { get; set; } = Array.Empty<PasoEntrega>();
+    public PendienteConTiempo[] Pendientes { get; set; } = Array.Empty<PendienteConTiempo>();
+}
+
+public sealed class ResultadoPasoEntrega
+{
+    public bool Terminado { get; set; }
+    public string Motivo { get; set; } = "";
+    public int TiempoTotalMin { get; set; }
+    public PasoEntrega? Paso { get; set; }
+    public string[] Inalcanzables { get; set; } = Array.Empty<string>();
+}
+
 /// <summary>
 /// Planificador de entregas: desde la ubicación actual del repartidor calcula Dijkstra hacia los destinos pendientes,
 /// elige el más cercano, y al completarse actualiza la ubicación y vuelve a calcular. Varios pedidos al mismo
@@ -48,6 +81,7 @@ public sealed class ServicioEntregas
     private readonly string _ubicacionSede;
     private string _ubicacionActual;
     private int _acumuladoMin;
+    private readonly ArregloDinamico<PasoEntrega> _pasos = new(8);
 
     public ServicioEntregas(SedeConfig cfg, ServicioPedidos pedidos, ServicioEstadisticasSede stats,
                             ServicioGrafoDistribucion grafo, Action<string> log)
@@ -95,8 +129,93 @@ public sealed class ServicioEntregas
         {
             _ubicacionActual = _ubicacionSede;
             _acumuladoMin = 0;
+            _pasos.Limpiar();
         }
         _log("[ENTREGAS] Recorrido reiniciado en la sede.");
+    }
+
+    public EstadoEntregas ObtenerEstado()
+    {
+        lock (_lock)
+        {
+            Pedido[] pendientes = _pedidos.ObtenerPendientes();
+            var filas = new PendienteConTiempo[pendientes.Length];
+            ResultadoDijkstra? dij = (_ubicacionActual.Length > 0 && pendientes.Length > 0)
+                ? MotorDijkstra.Calcular(_grafo.ObtenerGrafo(), _ubicacionActual)
+                : null;
+
+            for (int i = 0; i < pendientes.Length; i++)
+            {
+                int? min = null;
+                if (dij != null)
+                {
+                    int d = dij.ObtenerDistanciaHacia(pendientes[i].DestinoEntrega);
+                    if (d < GrafoMatrizAdyacencia.Infinito) min = d;
+                }
+                filas[i] = new PendienteConTiempo { Pedido = pendientes[i], Minutos = min };
+            }
+
+            return new EstadoEntregas
+            {
+                UbicacionActual = _ubicacionActual,
+                TiempoTotalMin = _acumuladoMin,
+                Pasos = _pasos.AArreglo(),
+                Pendientes = filas
+            };
+        }
+    }
+
+    public ResultadoPasoEntrega EntregarSiguienteParada()
+    {
+        lock (_lock)
+        {
+            SiguienteEntrega sig = CalcularSiguiente();
+            if (!sig.HayEntrega)
+            {
+                return new ResultadoPasoEntrega
+                {
+                    Terminado = true,
+                    Motivo = sig.Mensaje,
+                    TiempoTotalMin = _acumuladoMin,
+                    Inalcanzables = sig.DestinosInalcanzables
+                };
+            }
+
+            string desde = _ubicacionActual;
+            int tramo = sig.TiempoTramoMin;
+            _acumuladoMin += tramo;
+            _ubicacionActual = sig.Destino;
+
+            var ids = new string[sig.Pedidos.Length];
+            for (int i = 0; i < sig.Pedidos.Length; i++)
+            {
+                Pedido ped = sig.Pedidos[i];
+                ped.Estado = EstadoPedido.Entregado;
+                _stats.RegistrarVentaEntregada(ped, _acumuladoMin);
+                _pedidos.MarcarEntregado(ped.IdPedido, _acumuladoMin);
+                ids[i] = ped.IdPedido;
+            }
+
+            var paso = new PasoEntrega
+            {
+                Desde = desde,
+                Hasta = sig.Destino,
+                Camino = sig.Recorrido,
+                TiempoTramoMin = tramo,
+                TiempoAcumuladoMin = _acumuladoMin,
+                Pedidos = ids
+            };
+            _pasos.Agregar(paso);
+            _log($"[ENTREGA] Parada {sig.Destino}: {ids.Length} pedido(s) entregados (tramo {tramo} min, acumulado {_acumuladoMin} min).");
+
+            return new ResultadoPasoEntrega
+            {
+                Terminado = false,
+                TiempoTotalMin = _acumuladoMin,
+                Paso = paso,
+                Inalcanzables = sig.DestinosInalcanzables
+            };
+        }
     }
 
     public SiguienteEntrega ObtenerSiguiente()

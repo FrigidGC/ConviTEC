@@ -143,6 +143,16 @@ public sealed class ServidorHttp : IDisposable
                 return;
             }
 
+            if ((metodo == "GET" || metodo == "HEAD") && !ruta.StartsWith("/api", StringComparison.OrdinalIgnoreCase))
+            {
+                int? codigoEstatico = await IntentarServirEstaticoAsync(ctx, ruta, metodo == "HEAD");
+                if (codigoEstatico.HasValue)
+                {
+                    codigo = codigoEstatico.Value;
+                    return;
+                }
+            }
+
             RespuestaHttp respuesta;
             if (ctx.Request.ContentLength64 > MaxCuerpoBytes)
             {
@@ -226,4 +236,58 @@ public sealed class ServidorHttp : IDisposable
         try { return Uri.UnescapeDataString(s.Replace('+', ' ')); }
         catch { return s; }
     }
+
+    private static async Task<int?> IntentarServirEstaticoAsync(HttpListenerContext ctx, string ruta, bool soloCabeceras)
+    {
+        string? raizWeb = ResolverCarpetaWeb();
+        if (raizWeb == null) return null;
+
+        string relativa = ruta == "/" ? "index.html" : ruta.TrimStart('/');
+        if (relativa.Length == 0) relativa = "index.html";
+        if (relativa.Contains("..")) return null;
+
+        string raizFull = Path.GetFullPath(raizWeb);
+        string archivo = Path.GetFullPath(Path.Combine(raizFull, relativa.Replace('/', Path.DirectorySeparatorChar)));
+        if (!archivo.StartsWith(raizFull + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(archivo, raizFull, StringComparison.OrdinalIgnoreCase))
+            return null;
+
+        if (!File.Exists(archivo)) return null;
+
+        byte[] bytes = await File.ReadAllBytesAsync(archivo);
+        ctx.Response.StatusCode = 200;
+        ctx.Response.ContentType = TipoContenido(archivo);
+        ctx.Response.ContentLength64 = bytes.Length;
+        if (!soloCabeceras)
+            await ctx.Response.OutputStream.WriteAsync(bytes, 0, bytes.Length);
+        ctx.Response.Close();
+        return 200;
+    }
+
+    private static string? ResolverCarpetaWeb()
+    {
+        string enActual = Path.Combine(Directory.GetCurrentDirectory(), "web");
+        if (Directory.Exists(enActual)) return enActual;
+
+        string? dir = AppContext.BaseDirectory;
+        for (int i = 0; i < 4 && !string.IsNullOrEmpty(dir); i++)
+        {
+            string candidato = Path.Combine(dir, "web");
+            if (Directory.Exists(candidato)) return candidato;
+            dir = Directory.GetParent(dir)?.FullName;
+        }
+        return null;
+    }
+
+    private static string TipoContenido(string ruta) => Path.GetExtension(ruta).ToLowerInvariant() switch
+    {
+        ".html" or ".htm" => "text/html; charset=utf-8",
+        ".css" => "text/css; charset=utf-8",
+        ".js" => "application/javascript; charset=utf-8",
+        ".json" => "application/json; charset=utf-8",
+        ".svg" => "image/svg+xml",
+        ".png" => "image/png",
+        ".ico" => "image/x-icon",
+        _ => "application/octet-stream"
+    };
 }
