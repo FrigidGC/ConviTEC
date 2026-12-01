@@ -262,10 +262,18 @@ const Api = {
   },
 
   // Suma unidades al inventario local y sincroniza con las demás sedes vía RabbitMQ.
-  async agregarUnidades(codigoSede, codigoProducto, cantidad) {
-    if (!codigoProducto) return { aceptado: false, mensaje: "Debe seleccionar un producto." };
+  async agregarUnidades(codigoSede, codigoProducto, cantidad, nuevoProducto) {
+    if (!codigoProducto) return { aceptado: false, mensaje: "Debe indicar el código del producto." };
     if (!Number.isInteger(cantidad) || cantidad <= 0) {
       return { aceptado: false, mensaje: "La cantidad debe ser un número entero mayor a cero." };
+    }
+
+    const cuerpo = { codigo: codigoProducto, cantidad };
+    if (nuevoProducto) {
+      cuerpo.nombre = nuevoProducto.nombre || "";
+      cuerpo.categoria = nuevoProducto.categoria || "General";
+      cuerpo.descripcion = nuevoProducto.descripcion || "";
+      cuerpo.precioUnitario = Number(nuevoProducto.precio);
     }
 
     const { ok, data } = await pedirJson(
@@ -273,7 +281,7 @@ const Api = {
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ codigo: codigoProducto, cantidad }),
+        body: JSON.stringify(cuerpo),
       },
       [400]
     );

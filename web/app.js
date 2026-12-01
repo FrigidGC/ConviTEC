@@ -616,26 +616,23 @@ async function vistaAgregarStock() {
   const aviso = avisoStock;
   avisoStock = "";
 
-  if (productos.length === 0) {
-    return `<h2>Agregar unidades</h2>
-      <div class="tarjeta vacio">No hay productos en el catálogo.</div>`;
-  }
-
   const opciones = productos.map(p => {
     const local = p.existencias[sede.codigo] || 0;
     return `<option value="${esc(p.codigo)}">${esc(p.codigo)} · ${esc(p.nombre)} (en esta sede: ${local})</option>`;
   }).join("");
 
+  const sinCatalogo = productos.length === 0;
+
   return `
     <h2>Agregar unidades · ${esc(sede.nombre)}</h2>
     <div class="tarjeta">
-      <p>Registre las unidades que llegaron a esta sede. Si el producto aún no estaba en el inventario local, se registra.</p>
+      <p>Registre las unidades que llegaron a esta sede o incorpore un producto nuevo al inventario local.</p>
       <div class="bloque-pedido">
         <div>
           <label for="stock-producto">Producto</label>
           <select id="stock-producto">
-            <option value="">Seleccione un producto</option>
-            ${opciones}
+            ${sinCatalogo ? "" : `<option value="">Seleccione un producto</option>${opciones}`}
+            <option value="__nuevo__" ${sinCatalogo ? "selected" : ""}>+ Registrar producto nuevo</option>
           </select>
         </div>
         <div>
@@ -644,19 +641,53 @@ async function vistaAgregarStock() {
         </div>
         <button id="btn-stock" class="boton" type="button">Agregar al inventario</button>
       </div>
+      <div id="campos-nuevo-producto" class="bloque-pedido" ${sinCatalogo ? "" : "hidden"}>
+        <div>
+          <label for="nuevo-codigo">Código</label>
+          <input id="nuevo-codigo" class="campo-texto" type="text" placeholder="Ej. P013">
+        </div>
+        <div>
+          <label for="nuevo-nombre">Nombre</label>
+          <input id="nuevo-nombre" class="campo-texto" type="text" placeholder="Nombre del producto">
+        </div>
+        <div>
+          <label for="nuevo-categoria">Categoría</label>
+          <input id="nuevo-categoria" class="campo-texto" type="text" placeholder="Ej. Bebidas">
+        </div>
+        <div>
+          <label for="nuevo-precio">Precio unitario (₡)</label>
+          <input id="nuevo-precio" class="campo-texto" type="number" min="1" step="1" placeholder="0">
+        </div>
+        <div>
+          <label for="nuevo-descripcion">Descripción</label>
+          <input id="nuevo-descripcion" class="campo-texto" type="text" placeholder="Opcional">
+        </div>
+      </div>
       <div id="resultado-stock">${aviso}</div>
     </div>`;
 }
 
 async function enviarStock() {
   const boton = document.getElementById("btn-stock");
-  const codigo = document.getElementById("stock-producto").value;
+  const seleccion = document.getElementById("stock-producto").value;
   const texto = document.getElementById("stock-cantidad").value.trim();
   const cantidad = texto === "" ? NaN : Number(texto);
 
+  let codigo = seleccion;
+  let nuevoProducto = null;
+  if (seleccion === "__nuevo__") {
+    codigo = document.getElementById("nuevo-codigo").value.trim();
+    nuevoProducto = {
+      nombre: document.getElementById("nuevo-nombre").value.trim(),
+      categoria: document.getElementById("nuevo-categoria").value.trim() || "General",
+      descripcion: document.getElementById("nuevo-descripcion").value.trim(),
+      precio: Number(document.getElementById("nuevo-precio").value),
+    };
+  }
+
   boton.disabled = true;
   try {
-    const res = await Api.agregarUnidades(sede.codigo, codigo, cantidad);
+    const res = await Api.agregarUnidades(sede.codigo, codigo, cantidad, nuevoProducto);
     if (!res.aceptado) {
       document.getElementById("resultado-stock").innerHTML =
         `<div class="resultado error"><b>No se pudo agregar.</b> ${esc(res.mensaje)}</div>`;
@@ -677,6 +708,13 @@ async function enviarStock() {
 }
 
 function activarStock() {
+  const selector = document.getElementById("stock-producto");
+  const bloqueNuevo = document.getElementById("campos-nuevo-producto");
+  if (selector && bloqueNuevo) {
+    selector.addEventListener("change", () => {
+      bloqueNuevo.hidden = selector.value !== "__nuevo__";
+    });
+  }
   document.getElementById("btn-stock").addEventListener("click", enviarStock);
 }
 

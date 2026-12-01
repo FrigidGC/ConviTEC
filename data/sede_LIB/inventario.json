@@ -1,0 +1,50 @@
+[
+  {
+    "codigo": "P001",
+    "nombre": "Agua mineral 600 ml",
+    "descripcion": "Botella de agua mineral sin gas",
+    "categoria": "Bebidas",
+    "precioUnitario": 900,
+    "cantidadDisponible": 40
+  },
+  {
+    "codigo": "P002",
+    "nombre": "Refresco de cola 500 ml",
+    "descripcion": "Bebida gaseosa sabor cola",
+    "categoria": "Bebidas",
+    "precioUnitario": 1100,
+    "cantidadDisponible": 25
+  },
+  {
+    "codigo": "P004",
+    "nombre": "Papas fritas 150 g",
+    "descripcion": "Bolsa de papas sabor original",
+    "categoria": "Snacks",
+    "precioUnitario": 1500,
+    "cantidadDisponible": 12
+  },
+  {
+    "codigo": "P007",
+    "nombre": "Pan de molde",
+    "descripcion": "Pan blanco rebanado 500 g",
+    "categoria": "Panadería",
+    "precioUnitario": 2100,
+    "cantidadDisponible": 8
+  },
+  {
+    "codigo": "P009",
+    "nombre": "Leche entera 1 L",
+    "descripcion": "Leche pasteurizada en caja",
+    "categoria": "Lácteos",
+    "precioUnitario": 1250,
+    "cantidadDisponible": 30
+  },
+  {
+    "codigo": "P011",
+    "nombre": "Jabón de manos 250 ml",
+    "descripcion": "Jabón líquido antibacterial",
+    "categoria": "Aseo",
+    "precioUnitario": 2300,
+    "cantidadDisponible": 0
+  }
+]

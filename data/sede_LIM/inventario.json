@@ -1,0 +1,42 @@
+[
+  {
+    "codigo": "P002",
+    "nombre": "Refresco de cola 500 ml",
+    "descripcion": "Bebida gaseosa sabor cola",
+    "categoria": "Bebidas",
+    "precioUnitario": 1100,
+    "cantidadDisponible": 15
+  },
+  {
+    "codigo": "P006",
+    "nombre": "Maní salado 100 g",
+    "descripcion": "Bolsa de maní tostado con sal",
+    "categoria": "Snacks",
+    "precioUnitario": 1000,
+    "cantidadDisponible": 5
+  },
+  {
+    "codigo": "P008",
+    "nombre": "Empanada de queso",
+    "descripcion": "Empanada horneada",
+    "categoria": "Panadería",
+    "precioUnitario": 1300,
+    "cantidadDisponible": 10
+  },
+  {
+    "codigo": "P009",
+    "nombre": "Leche entera 1 L",
+    "descripcion": "Leche pasteurizada en caja",
+    "categoria": "Lácteos",
+    "precioUnitario": 1250,
+    "cantidadDisponible": 22
+  },
+  {
+    "codigo": "P011",
+    "nombre": "Jabón de manos 250 ml",
+    "descripcion": "Jabón líquido antibacterial",
+    "categoria": "Aseo",
+    "precioUnitario": 2300,
+    "cantidadDisponible": 7
+  }
+]

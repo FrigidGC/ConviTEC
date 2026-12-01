@@ -1,6 +1,7 @@
 out/
 bin/
 obj/
+logs/
 .vs/
 .vscode/
 .idea/

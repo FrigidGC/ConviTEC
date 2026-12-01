@@ -4,9 +4,10 @@
 HOST="${1:-localhost}"; USUARIO="${2:-guest}"; CLAVE="${3:-guest}"
 cd "$(dirname "$0")" || exit 1
 mkdir -p logs
+dotnet build -nologo -v q || exit 1
 pids=()
 for sede in LIB ALA SJO LIM; do
-  dotnet run -- --sede="$sede" --rabbitHost="$HOST" --rabbitUser="$USUARIO" --rabbitPass="$CLAVE" > "logs/$sede.log" 2>&1 &
+  dotnet run --no-build -- --sede="$sede" --rabbitHost="$HOST" --rabbitUser="$USUARIO" --rabbitPass="$CLAVE" > "logs/$sede.log" 2>&1 &
   pids+=($!)
   echo "Sede $sede iniciada (PID $!) -> logs/$sede.log"
 done
