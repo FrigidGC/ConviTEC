@@ -79,8 +79,14 @@ public sealed class ApiSede
                     break;
 
                 case "entregas":
+                    if (seg.Length == 3 && Igual(seg[2], "estado"))
+                        return m == "GET" ? EstadoEntregas() : NoPermitido(m);
                     if (seg.Length == 3 && Igual(seg[2], "siguiente"))
-                        return m == "GET" ? SiguienteEntrega() : NoPermitido(m);
+                    {
+                        if (m == "GET") return SiguienteEntrega();
+                        if (m == "POST") return EntregarSiguiente();
+                        return NoPermitido(m);
+                    }
                     if (seg.Length == 4 && Igual(seg[2], "completar"))
                         return m == "POST" ? CompletarEntrega(seg[3]) : NoPermitido(m);
                     if (seg.Length == 3 && Igual(seg[2], "reiniciar"))
@@ -130,7 +136,7 @@ public sealed class ApiSede
 
     private RespuestaHttp Info()
     {
-        string json = new JsonEscritor().AbrirObjeto()
+        var w = new JsonEscritor().AbrirObjeto()
             .Campo("estado", "activa")
             .Campo("sede", _cfg.CodigoSede)
             .Campo("nombreSede", _cfg.NombreSede)
@@ -143,18 +149,54 @@ public sealed class ApiSede
             .Campo("pedidosPendientes", _pedidos.CantidadPendientes)
             .Campo("ventas", _stats.CantidadVentas)
             .Campo("inicio", _inicio.ToString(PedidoJson.FormatoFecha))
-            .CerrarObjeto().ToString();
-        return RespuestaHttp.Ok(json);
+            .Propiedad("sedes").AbrirArreglo();
+        EscribirSede(w, "LIB", "Liberia", "Liberia (Sede)");
+        EscribirSede(w, "ALA", "Alajuela", "Alajuela (Sede)");
+        EscribirSede(w, "SJO", "San José", "San José (Sede)");
+        EscribirSede(w, "LIM", "Limón", "Limón (Sede)");
+        w.CerrarArreglo().CerrarObjeto();
+        return RespuestaHttp.Ok(w.ToString());
     }
+
+    private static void EscribirSede(JsonEscritor w, string codigo, string nombre, string ubicacion) =>
+        w.AbrirObjeto().Campo("codigo", codigo).Campo("nombre", nombre).Campo("ubicacionGrafo", ubicacion).CerrarObjeto();
 
     private RespuestaHttp Destinos()
     {
         string origen = _entregas.UbicacionSede;
         string[] destinos = origen.Length > 0 ? _grafo.ObtenerDestinosValidos(origen) : Array.Empty<string>();
+        string[] vertices = _grafo.ObtenerGrafo().ObtenerVertices();
+
         var w = new JsonEscritor().AbrirObjeto().Campo("origen", origen).Propiedad("destinos").AbrirArreglo();
         for (int i = 0; i < destinos.Length; i++) w.Cadena(destinos[i]);
+        w.CerrarArreglo().Propiedad("ubicaciones").AbrirArreglo();
+        for (int i = 0; i < vertices.Length; i++)
+        {
+            string v = vertices[i];
+            string baseNombre = QuitarSufijoSede(v);
+            bool esSede = Igual(baseNombre, "Liberia") || Igual(baseNombre, "Alajuela") ||
+                          Igual(baseNombre, "San José") || Igual(baseNombre, "Limón");
+            string componente = (Igual(baseNombre, "Liberia") || Igual(baseNombre, "Cañas")) ? "guanacaste" : "centro";
+            bool alcanzable = false;
+            for (int j = 0; j < destinos.Length; j++)
+            {
+                if (Igual(destinos[j], v)) { alcanzable = true; break; }
+            }
+            w.AbrirObjeto()
+                .Campo("nombre", v)
+                .Campo("componente", componente)
+                .Campo("esSede", esSede)
+                .Campo("alcanzable", alcanzable)
+                .CerrarObjeto();
+        }
         w.CerrarArreglo().CerrarObjeto();
         return RespuestaHttp.Ok(w.ToString());
+    }
+
+    private static string QuitarSufijoSede(string s)
+    {
+        const string suf = " (Sede)";
+        return s.EndsWith(suf, StringComparison.OrdinalIgnoreCase) ? s.Substring(0, s.Length - suf.Length) : s;
     }
 
     // ───────────────────────── Inventario / catálogo ─────────────────────────
@@ -226,7 +268,11 @@ public sealed class ApiSede
             PrecioUnitario = raiz.Decimal("precioUnitario")
         };
 
-        if (_inventario.ObtenerDisponible(codigo) < 0)
+        int disponibleAntes = _inventario.ObtenerDisponible(codigo);
+        bool eraNuevo = disponibleAntes < 0;
+        int anterior = eraNuevo ? 0 : disponibleAntes;
+
+        if (eraNuevo)
         {
             // Producto nuevo en esta sede: se completa con lo que el catálogo global ya sepa de él.
             EntradaCatalogo[] cat = _mensajeria.ObtenerCatalogoGlobal();
@@ -250,7 +296,11 @@ public sealed class ApiSede
         _mensajeria.PublicarSyncInventario(new[] { item.Codigo });
 
         string json = new JsonEscritor().AbrirObjeto()
+            .Campo("aceptado", true)
             .Campo("mensaje", $"Se agregaron {cantidad} unidad(es) de '{item.Codigo}'.")
+            .Campo("anterior", anterior)
+            .Campo("nueva", item.CantidadDisponible)
+            .Campo("eraNuevo", eraNuevo)
             .Propiedad("producto").AbrirObjeto()
                 .Campo("codigo", item.Codigo)
                 .Campo("nombre", item.Nombre)
@@ -311,6 +361,61 @@ public sealed class ApiSede
     }
 
     // ───────────────────────── Entregas ─────────────────────────
+
+    private RespuestaHttp EstadoEntregas()
+    {
+        EstadoEntregas est = _entregas.ObtenerEstado();
+        var w = new JsonEscritor().AbrirObjeto()
+            .Campo("ubicacionActual", est.UbicacionActual)
+            .Campo("tiempoTotalMin", est.TiempoTotalMin)
+            .Propiedad("pasos").AbrirArreglo();
+        for (int i = 0; i < est.Pasos.Length; i++) EscribirPaso(w, est.Pasos[i]);
+        w.CerrarArreglo().Propiedad("pendientes").AbrirArreglo();
+        for (int i = 0; i < est.Pendientes.Length; i++)
+        {
+            PendienteConTiempo p = est.Pendientes[i];
+            w.AbrirObjeto()
+                .Campo("minutos", p.Minutos.HasValue ? p.Minutos.Value : -1)
+                .Propiedad("pedido");
+            PedidoJson.Escribir(w, p.Pedido);
+            w.CerrarObjeto();
+        }
+        w.CerrarArreglo().CerrarObjeto();
+        return RespuestaHttp.Ok(w.ToString());
+    }
+
+    private RespuestaHttp EntregarSiguiente()
+    {
+        ResultadoPasoEntrega res = _entregas.EntregarSiguienteParada();
+        var w = new JsonEscritor().AbrirObjeto()
+            .Campo("terminado", res.Terminado)
+            .Campo("motivo", res.Motivo)
+            .Campo("tiempoTotalMin", res.TiempoTotalMin)
+            .Propiedad("inalcanzables").AbrirArreglo();
+        for (int i = 0; i < res.Inalcanzables.Length; i++) w.Cadena(res.Inalcanzables[i]);
+        w.CerrarArreglo();
+        if (res.Paso != null)
+        {
+            w.Propiedad("paso");
+            EscribirPaso(w, res.Paso);
+        }
+        w.CerrarObjeto();
+        return RespuestaHttp.Ok(w.ToString());
+    }
+
+    private static void EscribirPaso(JsonEscritor w, PasoEntrega p)
+    {
+        w.AbrirObjeto()
+            .Campo("desde", p.Desde)
+            .Campo("hasta", p.Hasta)
+            .Campo("tiempoTramoMin", p.TiempoTramoMin)
+            .Campo("tiempoAcumuladoMin", p.TiempoAcumuladoMin)
+            .Propiedad("camino").AbrirArreglo();
+        for (int i = 0; i < p.Camino.Length; i++) w.Cadena(p.Camino[i]);
+        w.CerrarArreglo().Propiedad("pedidos").AbrirArreglo();
+        for (int i = 0; i < p.Pedidos.Length; i++) w.Cadena(p.Pedidos[i]);
+        w.CerrarArreglo().CerrarObjeto();
+    }
 
     private RespuestaHttp SiguienteEntrega()
     {
