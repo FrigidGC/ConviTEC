@@ -132,3 +132,6 @@ Cada sede guarda `inventario.json`, `pedidos.json` y `ventas.json` en `data/sede
 ## Limitaciones conocidas
 - Los mensajes de RabbitMQ no son persistentes: lo que está en cola durante un reinicio del broker se pierde.
 - La ubicación y el tiempo acumulado del recorrido de entregas no se guardan en disco.
+
+## Diagrama UML
+![Diagrama UML](Diagrama%20UML.png)
