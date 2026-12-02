@@ -98,7 +98,7 @@ async function vistaInventario() {
       <td>${esc(p.nombre)}</td>
       <td><span class="etiqueta">${esc(p.categoria)}</span></td>
       <td class="num">${colones(p.precio)}</td>
-      <td class="num">${etiquetaCantidad(p.cantidad)}</td>
+      <td class="num">${etiquetaCantidad(p.cantidad)}${p.reservada > 0 ? ` <small class="reservada">(${p.reservada} reserv.)</small>` : ""}</td>
     </tr>`).join("");
 
   return `
@@ -196,9 +196,14 @@ async function vistaNuevoPedido() {
       </tr>`;
   }).join("");
 
-  const opciones = destinos.map(d =>
-    `<option value="${esc(d.nombre)}">${esc(d.nombre)}${d.esSede ? " (sede)" : ""}</option>`
-  ).join("");
+  const opciones = destinos.map(d => {
+    const esActual = d.nombre === sede.ubicacionGrafo;
+    let nota = "";
+    if (esActual) nota = " (esta sede)";
+    else if (!d.alcanzable) nota = " (sin ruta desde esta sede)";
+    else if (d.esSede) nota = " (sede)";
+    return `<option value="${esc(d.nombre)}" ${esActual ? "disabled" : ""}>${esc(d.nombre)}${nota}</option>`;
+  }).join("");
 
   return `
     <h2>Realizar pedido · ${esc(sede.nombre)}</h2>
@@ -306,9 +311,12 @@ function fechaHora(iso) {
 }
 
 function htmlDetalle(pedido) {
-  const items = pedido.detalle.map(d =>
-    `<li>${esc(d.nombre)} × ${d.cantidad} <small>(${colones(d.precio)} c/u)</small></li>`
-  ).join("");
+  const items = pedido.detalle.map(d => {
+    const origenes = d.origenes && d.origenes.length > 0
+      ? ` · <small>${d.origenes.map(o => esc(o.sede) + ":" + o.cantidad).join(", ")}</small>`
+      : "";
+    return `<li>${esc(d.nombre)} × ${d.cantidad} <small>(${colones(d.precio)} c/u)</small>${origenes}</li>`;
+  }).join("");
   return `<ul class="detalle">${items}</ul>`;
 }
 
@@ -353,10 +361,13 @@ async function vistaHistorialPedidos() {
     <tr>
       <td>${esc(p.id)}</td>
       <td>${fechaHora(p.fecha)}</td>
-      <td>${etiquetaEstado(p.estado)}</td>
+      <td>
+        ${etiquetaEstado(p.estado)}
+        ${p.motivoRechazo ? `<div class="motivo-rechazo">${esc(p.motivoRechazo)}</div>` : ""}
+      </td>
       <td>${esc(p.destino)}</td>
       <td>${htmlDetalle(p)}</td>
-      <td>${htmlSedes(p)}</td>
+      <td>${htmlSedes(p) || "—"}</td>
       <td class="num">${colones(p.total)}</td>
     </tr>`).join("");
   return `
@@ -378,50 +389,33 @@ async function vistaHistorialVentas() {
     ingresos += v.total;
     return `
     <tr>
+      <td>${esc(v.idVenta || "—")}</td>
       <td>${fechaHora(v.fecha)}</td>
       <td>${esc(v.id)}</td>
       <td>${esc(v.destino)}</td>
       <td>${htmlDetalle(v)}</td>
+      <td class="num">${v.tiempo ? v.tiempo + " min" : "—"}</td>
       <td class="num">${colones(v.total)}</td>
     </tr>`;
   }).join("");
   return `
     <h2>Historial de ventas · ${esc(sede.nombre)}</h2>
     <div class="tarjeta"><div class="tabla-scroll"><table>
-      <thead><tr><th>Fecha</th><th>Pedido</th><th>Destino</th><th>Productos vendidos</th><th class="num">Monto total</th></tr></thead>
+      <thead><tr><th>Venta</th><th>Fecha entrega</th><th>Pedido</th><th>Destino</th><th>Productos vendidos</th><th class="num">Traslado</th><th class="num">Monto total</th></tr></thead>
       <tbody>${filas}</tbody>
     </table></div>
     <div class="resumen">${ventas.length} ventas · Ingresos: <b>${colones(ingresos)}</b></div></div>`;
 }
 
-// ----- Producto estrella y peores pedidos -----
-// Insertion sort propio (no se usa Array.sort). "menor(a, b)" dice si a va antes que b.
-// Es estable: los empates conservan el orden en que llegaron.
-function ordenarInsercion(lista, menor) {
-  const r = lista.slice();
-  for (let i = 1; i < r.length; i++) {
-    const actual = r[i];
-    let j = i - 1;
-    while (j >= 0 && menor(actual, r[j])) {
-      r[j + 1] = r[j];
-      j--;
-    }
-    r[j + 1] = actual;
-  }
-  return r;
-}
-
+// ----- Producto estrella y peores pedidos (calculados en C# con ArbolAVL y MergeSort) -----
 async function vistaEstrella() {
-  const productos = await Api.ingresosPorProducto(sede.codigo);
-  if (productos.length === 0) {
+  const ranking = await Api.ingresosPorProducto(sede.codigo);
+  if (ranking.length === 0) {
     return `<h2>Producto estrella</h2>
       <div class="tarjeta vacio">Esta sede aún no tiene ventas, no hay producto estrella.</div>`;
   }
 
-  // Mayor ingreso primero.
-  const ranking = ordenarInsercion(productos, (a, b) => a.ingresos > b.ingresos);
   const maximo = ranking[0].ingresos;
-
   const ganadores = [];
   for (let i = 0; i < ranking.length; i++) {
     if (ranking[i].ingresos === maximo) ganadores.push(ranking[i]);
@@ -431,7 +425,7 @@ async function vistaEstrella() {
     <div class="tarjeta estrella">
       <h3>★ ${esc(g.nombre)}</h3>
       <p class="monto">${colones(g.ingresos)}</p>
-      <p>${g.unidades} unidades vendidas × ${colones(g.ingresos / g.unidades)} c/u</p>
+      <p>${g.unidades} unidades vendidas × ${colones(Math.round(g.ingresos / g.unidades))} c/u</p>
     </div>`).join("");
 
   const filas = ranking.map((p, i) => `
@@ -457,29 +451,18 @@ async function vistaEstrella() {
 }
 
 async function vistaPeores() {
-  const ventas = await Api.ventas(sede.codigo);
+  const ordenados = await Api.peoresPedidos(sede.codigo);
 
-  // Solo entran pedidos con tiempo de traslado válido (evita dividir entre 0).
-  const evaluados = [];
-  for (let i = 0; i < ventas.length; i++) {
-    const v = ventas[i];
-    if (typeof v.tiempo === "number" && v.tiempo > 0) {
-      evaluados.push({ pedido: v, rendimiento: v.total / v.tiempo });
-    }
-  }
-
-  if (evaluados.length === 0) {
+  if (ordenados.length === 0) {
     return `<h2>Peores pedidos</h2>
       <div class="tarjeta vacio">No hay pedidos entregados con tiempo de traslado para evaluar.</div>`;
   }
 
-  // Menor rendimiento primero.
-  const ordenados = ordenarInsercion(evaluados, (a, b) => a.rendimiento < b.rendimiento);
   const CANTIDAD_PEORES = 3;
 
-  const filas = ordenados.map((e, i) => {
-    const p = e.pedido;
+  const filas = ordenados.map((p, i) => {
     const esPeor = i < CANTIDAD_PEORES;
+    const rend = p.rendimiento > 0 ? p.rendimiento : (p.tiempo > 0 ? p.total / p.tiempo : 0);
     return `
       <tr class="${esPeor ? "peor" : ""}">
         <td>${i + 1}</td>
@@ -488,7 +471,7 @@ async function vistaPeores() {
         <td>${esc(p.destino)}</td>
         <td class="num">${colones(p.total)}</td>
         <td class="num">${p.tiempo} min</td>
-        <td class="num"><b>${colones(Math.round(e.rendimiento))}/min</b></td>
+        <td class="num"><b>${colones(Math.round(rend))}/min</b></td>
       </tr>`;
   }).join("");
 
@@ -500,7 +483,7 @@ async function vistaPeores() {
           <th class="num">Monto</th><th class="num">Traslado</th><th class="num">Rendimiento</th></tr></thead>
         <tbody>${filas}</tbody>
       </table></div>
-      <p class="nota">Rendimiento = monto de venta ÷ tiempo de traslado. Del menor al mayor; los ${CANTIDAD_PEORES} primeros se marcan como peores.</p>
+      <p class="nota">Rendimiento = monto de venta ÷ tiempo acumulado de traslado (ordenado con MergeSort en el backend; los ${CANTIDAD_PEORES} primeros se marcan como peores).</p>
     </div>`;
 }
 
@@ -743,6 +726,35 @@ function construirMenu() {
   ).join("");
 }
 
+const PUERTOS_SEDES = { LIB: 5001, ALA: 5002, SJO: 5003, LIM: 5004 };
+
+function renderizarEncabezado(info) {
+  document.getElementById("sede-nombre").textContent = "Sede " + sede.nombre + " (" + sede.codigo + ")";
+  const est = document.getElementById("sede-estado");
+  if (info.rabbitConectado) {
+    const sync = info.catalogoSincronizado ? " · Catálogo sincronizado" : "";
+    est.innerHTML = `<span class="punto ok"></span>RabbitMQ conectado${sync}`;
+  } else {
+    est.innerHTML = `<span class="punto offline"></span>Sin conexión a RabbitMQ`;
+  }
+
+  const nav = document.getElementById("selector-sedes");
+  if (nav && [5001, 5002, 5003, 5004].includes(Number(location.port))) {
+    nav.innerHTML = CODIGOS_SEDES.map(c => {
+      const p = PUERTOS_SEDES[c];
+      const activo = c === sede.codigo ? "activa" : "";
+      const url = `${location.protocol}//${location.hostname}:${p}/${location.hash}`;
+      return `<a class="chip-sede ${activo}" data-puerto="${p}" href="${esc(url)}">${esc(c)}</a>`;
+    }).join("");
+  }
+}
+
+function actualizarEnlacesSedes() {
+  document.querySelectorAll("#selector-sedes a[data-puerto]").forEach(a => {
+    a.href = `${location.protocol}//${location.hostname}:${a.dataset.puerto}/${location.hash}`;
+  });
+}
+
 let tokenVista = 0; // evita que una pantalla lenta pise a la que se abrió después
 
 async function mostrarVista() {
@@ -751,14 +763,16 @@ async function mostrarVista() {
   const contenido = document.getElementById("contenido");
   const miToken = ++tokenVista;
 
+  actualizarEnlacesSedes();
   document.querySelectorAll("#menu a").forEach(a =>
     a.classList.toggle("activo", a.dataset.id === vista.id)
   );
   contenido.innerHTML = `<p>Cargando...</p>`;
 
   try {
-    const html = await vista.render();
+    const [html, info] = await Promise.all([vista.render(), Api.infoSede().catch(() => null)]);
     if (miToken !== tokenVista) return;
+    if (info) renderizarEncabezado(info);
     contenido.innerHTML = html;
     if (vista.despues) vista.despues();
   } catch (error) {
@@ -782,13 +796,12 @@ async function iniciar() {
       CODIGOS_SEDES.push(s.codigo);
       SEDES_POR_CODIGO[s.codigo] = s;
     }
-    document.getElementById("sede-nombre").textContent = "Sede " + sede.nombre;
-    document.getElementById("sede-codigo").textContent = "Código: " + sede.codigo;
+    renderizarEncabezado(info);
     window.addEventListener("hashchange", mostrarVista);
     await mostrarVista();
   } catch (error) {
     document.getElementById("sede-nombre").textContent = "Sin conexión";
-    document.getElementById("sede-codigo").textContent = "";
+    document.getElementById("sede-estado").textContent = "";
     document.getElementById("contenido").innerHTML =
       `<div class="tarjeta aviso-error">No se pudo conectar con el backend de la sede: ${esc(error.message)}</div>`;
   }

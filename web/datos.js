@@ -76,6 +76,20 @@ function normalizarPedido(p) {
   };
 }
 
+function normalizarVenta(v) {
+  return {
+    idVenta: v.idVenta,
+    id: v.idPedido,
+    fecha: normalizarFecha(v.fechaEntrega),
+    sede: v.sede,
+    destino: v.destinoEntrega,
+    detalle: agruparDetalles(v.detalles),
+    total: v.montoTotal,
+    tiempo: v.tiempoTrasladoAcumuladoMin > 0 ? v.tiempoTrasladoAcumuladoMin : null,
+    rendimiento: typeof v.rendimiento === "number" ? v.rendimiento : 0,
+  };
+}
+
 function normalizarPaso(p) {
   return {
     desde: p.desde,
@@ -98,9 +112,11 @@ const Api = {
         codigo: data.sede,
         nombre: encontrada ? encontrada.nombre : data.nombreSede,
         ubicacionGrafo: data.ubicacionGrafo,
+        puertoHttp: data.puertoHttp,
       },
       sedes: sedes,
       rabbitConectado: Boolean(data.rabbitConectado),
+      catalogoSincronizado: Boolean(data.catalogoSincronizado),
     };
   },
 
@@ -114,6 +130,7 @@ const Api = {
       categoria: p.categoria,
       precio: p.precioUnitario,
       cantidad: p.cantidadDisponible,
+      reservada: p.cantidadReservada || 0,
     }));
   },
 
@@ -192,35 +209,27 @@ const Api = {
     return (data.pedidos || []).map(normalizarPedido);
   },
 
-  // Las ventas corresponden a los pedidos entregados.
-  async ventas(codigoSede) {
-    return this.pedidosDeSede(codigoSede, "Entregado");
+  // Historial de ventas registradas en ventas.json de esta sede (ordenadas con MergeSort en C#).
+  async ventas() {
+    const { data } = await pedirJson("/api/ventas");
+    return (data.ventas || []).map(normalizarVenta);
   },
 
-  // Ingresos por producto sin ordenar (vistaEstrella los ordena con su propio algoritmo).
-  async ingresosPorProducto(codigoSede) {
-    const ventas = await this.ventas(codigoSede);
-    const acumulado = [];
-    for (let i = 0; i < ventas.length; i++) {
-      const detalle = ventas[i].detalle;
-      for (let j = 0; j < detalle.length; j++) {
-        const d = detalle[j];
-        let fila = null;
-        for (let k = 0; k < acumulado.length; k++) {
-          if (acumulado[k].codigo === d.codigo) {
-            fila = acumulado[k];
-            break;
-          }
-        }
-        if (!fila) {
-          fila = { codigo: d.codigo, nombre: d.nombre, unidades: 0, ingresos: 0 };
-          acumulado.push(fila);
-        }
-        fila.unidades += d.cantidad;
-        fila.ingresos += d.cantidad * d.precio;
-      }
-    }
-    return acumulado;
+  // Ranking de ingresos por producto calculado sobre ArbolAVL + MergeSort en el backend C#.
+  async ingresosPorProducto() {
+    const { data } = await pedirJson("/api/estadisticas/producto-estrella");
+    return (data.ranking || []).map(r => ({
+      codigo: r.codigo,
+      nombre: r.nombre || r.codigo,
+      unidades: r.unidadesVendidas,
+      ingresos: r.ingresoTotalGenerado,
+    }));
+  },
+
+  // Ventas ordenadas de menor a mayor rendimiento (Monto / Tiempo) con MergeSort en el backend C#.
+  async peoresPedidos() {
+    const { data } = await pedirJson("/api/estadisticas/peores-pedidos?limite=0");
+    return (data || []).map(normalizarVenta);
   },
 
   // Estado actual del recorrido de entregas y tiempos Dijkstra desde la ubicación actual.

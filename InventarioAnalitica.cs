@@ -361,9 +361,38 @@ public sealed class ServicioEstadisticasSede
         return ventas;
     }
 
+    public string ObtenerProductoEstrellaJson()
+    {
+        ResumenProductoEstrella[] ranking = ObtenerRankingProductos();
+        ResumenProductoEstrella top = ranking.Length > 0 ? ranking[0] : new ResumenProductoEstrella { HayDatos = false };
+
+        var w = new JsonEscritor().AbrirObjeto()
+            .Campo("hayDatos", top.HayDatos)
+            .Campo("codigo", top.Codigo)
+            .Campo("nombre", top.Nombre)
+            .Campo("unidadesVendidas", top.UnidadesVendidas)
+            .Campo("precioUnitario", top.PrecioUnitario)
+            .Campo("ingresoTotalGenerado", top.IngresoTotalGenerado)
+            .Propiedad("ranking").AbrirArreglo();
+
+        for (int i = 0; i < ranking.Length; i++)
+        {
+            ResumenProductoEstrella r = ranking[i];
+            w.AbrirObjeto()
+                .Campo("codigo", r.Codigo)
+                .Campo("nombre", r.Nombre)
+                .Campo("unidadesVendidas", r.UnidadesVendidas)
+                .Campo("precioUnitario", r.PrecioUnitario)
+                .Campo("ingresoTotalGenerado", r.IngresoTotalGenerado)
+                .CerrarObjeto();
+        }
+
+        return w.CerrarArreglo().CerrarObjeto().ToString();
+    }
+
     public string ObtenerResumenVentasJson()
     {
-        Venta[] ventas = ObtenerHistorialVentas();
+        Venta[] ventas = ObtenerHistorialVentas(masRecientesPrimero: true);
         decimal ingresos = 0m;
         for (int i = 0; i < ventas.Length; i++) ingresos += ventas[i].MontoTotal;
 

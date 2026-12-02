@@ -105,7 +105,7 @@ public sealed class ApiSede
                 case "estadisticas":
                     if (m != "GET") return NoPermitido(m);
                     if (seg.Length == 3 && Igual(seg[2], "producto-estrella"))
-                        return RespuestaHttp.Ok(_stats.ObtenerProductoEstrella().AJson());
+                        return RespuestaHttp.Ok(_stats.ObtenerProductoEstrellaJson());
                     if (seg.Length == 3 && Igual(seg[2], "peores-pedidos"))
                     {
                         int limite = 5;

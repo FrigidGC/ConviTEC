@@ -162,6 +162,9 @@ public static class PruebasApi
             Verificar(c == 200 && j.Decimal("ingresosTotalesSede") == 12000m && j.Arreglo("ventas").Length == 1, "Ventas: ingresos 12000, 1 venta");
             (c, j) = await Enviar("GET", "LIB", "/api/estadisticas/producto-estrella");
             Verificar(c == 200 && j.Cadena("codigo") == "P1" && j.Entero("unidadesVendidas") == 12, "Producto estrella: P1 con 12 unidades");
+            (c, j) = await Enviar("GET", "LIB", "/api/estadisticas/producto-estrella");
+            Verificar(c == 200 && j.Arreglo("ranking").Length == 1 && j.Arreglo("ranking")[0].Cadena("codigo") == "P1",
+                "Ranking de productos incluido y ordenado en /api/estadisticas/producto-estrella");
             (c, j) = await Enviar("GET", "LIB", "/api/estadisticas/peores-pedidos?limite=3");
             Verificar(c == 200 && j.Tipo == TipoJson.Arreglo && j.Elementos.Length == 1, "Peores pedidos: arreglo con 1 elemento");
             Verificar(j.Elementos.Length == 1 && j.Elementos[0].Decimal("rendimiento") == Math.Round(12000m / 65m, 2), "Rendimiento = monto / tiempo = " + Math.Round(12000m / 65m, 2));
@@ -199,6 +202,11 @@ public static class PruebasApi
             Verificar(c == 404, "Recurso inexistente (404)");
             (c, _) = await Enviar("DELETE", "LIB", "/api/pedidos");
             Verificar(c == 405, "Método no permitido (405)");
+            using (HttpResponseMessage htmlResp = await _http.GetAsync($"http://localhost:{Puerto("LIB")}/"))
+            {
+                string html = await htmlResp.Content.ReadAsStringAsync();
+                Verificar((int)htmlResp.StatusCode == 200 && html.Contains("ConviTEC"), "GET / sirve la interfaz web index.html (200)");
+            }
         }
         finally
         {

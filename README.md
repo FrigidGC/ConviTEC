@@ -34,7 +34,7 @@ Se pueden ejecutar con `dotnet run -- <opción>` o con `./run.sh <opción>`:
 | `./run.sh --prueba-inventario` | AVL, inventario local, MergeSort, estadísticas (12 pruebas) |
 | `./run.sh --test-dijkstra` | Grafo y rutas óptimas (5 pruebas) |
 | `./run.sh --prueba-mensajeria [--verbose]` | Protocolo de reservas, timeouts, lápidas y TTL (24 pruebas) |
-| `./run.sh --prueba-api [--verbose]` | 4 sedes completas con API HTTP en memoria (48 verificaciones) |
+| `./run.sh --prueba-api [--verbose]` | 4 sedes completas con API HTTP en memoria (50 verificaciones) |
 
 ## API REST
 Ver [API.md](API.md). Importante: en PowerShell 5.1 envíe el cuerpo como bytes UTF-8 si lleva tildes:
