@@ -1,11 +1,11 @@
-#Requires -RunAsAdministrator
+﻿﻿#Requires -RunAsAdministrator
 <#
 .SYNOPSIS
   Prepara una computadora de Windows para ejecutar ConviTEC en red (ejecutar UNA vez, como administrador).
 
 .PARAMETER Rol
   Broker : esta máquina aloja RabbitMQ (abre 5672/15672 y crea el usuario de las sedes).
-  Sede   : esta máquina corre sedes (autoriza y abre los puertos HTTP de la API).
+  Sede   : esta máquina corre sedes (autoriza y abre los puertos HTTP de la API y la interfaz web).
   Ambos  : las dos cosas.
 
 .EXAMPLE
@@ -26,26 +26,40 @@ function Abrir-Puerto([int]$puerto, [string]$nombre) {
     Write-Host "  Firewall: puerto $puerto abierto ($regla)"
 }
 
+function Buscar-RabbitMqCtl {
+    $enPath = Get-Command rabbitmqctl.bat -ErrorAction SilentlyContinue
+    if ($enPath) { return $enPath.Source }
+
+    $raices = @($env:ProgramFiles, ${env:ProgramFiles(x86)}) | Where-Object { $_ }
+    foreach ($raiz in $raices) {
+        $ctl = Get-ChildItem (Join-Path $raiz "RabbitMQ Server\rabbitmq_server-*\sbin\rabbitmqctl.bat") -ErrorAction SilentlyContinue |
+               Sort-Object FullName -Descending |
+               Select-Object -First 1
+        if ($ctl) { return $ctl.FullName }
+    }
+    return $null
+}
+
 if ($Rol -in @("Broker", "Ambos")) {
     Write-Host "== Configurando RabbitMQ ==" -ForegroundColor Cyan
     Abrir-Puerto 5672 "RabbitMQ"
     Abrir-Puerto 15672 "RabbitMQ panel"
 
-    $ctl = Get-ChildItem "C:\Program Files\RabbitMQ Server\rabbitmq_server-*\sbin\rabbitmqctl.bat" -ErrorAction SilentlyContinue | Select-Object -First 1
-    if (-not $ctl) {
+    $ctlPath = Buscar-RabbitMqCtl
+    if (-not $ctlPath) {
         Write-Warning "No se encontró rabbitmqctl.bat. ¿Está instalado RabbitMQ Server?"
     }
     else {
-        & $ctl.FullName add_user $UsuarioRabbit $ClaveRabbit 2>$null
-        if ($LASTEXITCODE -ne 0) { & $ctl.FullName change_password $UsuarioRabbit $ClaveRabbit }
-        & $ctl.FullName set_permissions -p / $UsuarioRabbit ".*" ".*" ".*"
-        & $ctl.FullName set_user_tags $UsuarioRabbit administrator
+        & $ctlPath add_user $UsuarioRabbit $ClaveRabbit 2>$null
+        if ($LASTEXITCODE -ne 0) { & $ctlPath change_password $UsuarioRabbit $ClaveRabbit }
+        & $ctlPath set_permissions -p / $UsuarioRabbit ".*" ".*" ".*"
+        & $ctlPath set_user_tags $UsuarioRabbit administrator
         Write-Host "  Usuario de RabbitMQ listo: $UsuarioRabbit"
     }
 }
 
 if ($Rol -in @("Sede", "Ambos")) {
-    Write-Host "== Configurando la API HTTP de las sedes ==" -ForegroundColor Cyan
+    Write-Host "== Configurando la API HTTP y la web de las sedes ==" -ForegroundColor Cyan
     foreach ($p in $PuertosHttp) {
         # SDDL "WD" = todos los usuarios; funciona en cualquier idioma de Windows.
         netsh http delete urlacl url="http://+:$p/" 2>&1 | Out-Null

@@ -1,7 +1,38 @@
 using System;
 using System.IO;
+using System.Text;
 
 namespace ConviTEC;
+
+public static class ArchivoSeguro
+{
+    private static readonly UTF8Encoding _utf8SinBom = new(false);
+
+    public static void EscribirUtf8Atomico(string rutaArchivo, string contenido)
+    {
+        if (string.IsNullOrWhiteSpace(rutaArchivo))
+            throw new ArgumentException("La ruta del archivo es obligatoria.");
+
+        string? dir = Path.GetDirectoryName(rutaArchivo);
+        if (!string.IsNullOrWhiteSpace(dir)) Directory.CreateDirectory(dir);
+
+        string temporal = rutaArchivo + "." + Guid.NewGuid().ToString("N").Substring(0, 8) + ".tmp";
+        try
+        {
+            File.WriteAllText(temporal, contenido, _utf8SinBom);
+            File.Move(temporal, rutaArchivo, overwrite: true);
+        }
+        finally
+        {
+            if (File.Exists(temporal))
+            {
+                try { File.Delete(temporal); } catch { }
+            }
+        }
+    }
+
+    public static string LeerUtf8(string rutaArchivo) => File.ReadAllText(rutaArchivo, Encoding.UTF8);
+}
 
 public enum EstadoPedido { Pendiente, Entregado, Cancelado }
 
@@ -20,8 +51,8 @@ public class SedeConfig
 
     public static SedeConfig DesdeArgs(string[] args)
     {
-        string sede = "SJO", rabbitHost = "localhost", rabbitUser = "guest", rabbitPass = "guest", dataDir = "data";
-        string? nombre = null, ubicacion = null;
+        string sede = "SJO", rabbitHost = "localhost", rabbitUser = "guest", rabbitPass = "guest";
+        string? dataDir = null, nombre = null, ubicacion = null;
         int? puerto = null;
         int rabbitPuerto = 5672;
 
@@ -67,6 +98,7 @@ public class SedeConfig
         };
 
         string nombreFinal = string.IsNullOrWhiteSpace(nombre) ? nombreBase : nombre;
+        string carpetaDatos = string.IsNullOrWhiteSpace(dataDir) ? ResolverCarpetaDatosPorDefecto() : dataDir;
         return new SedeConfig
         {
             CodigoSede = sede,
@@ -77,9 +109,24 @@ public class SedeConfig
             RabbitPuerto = rabbitPuerto,
             RabbitUsuario = rabbitUser,
             RabbitClave = rabbitPass,
-            RutaDatosSede = Path.Combine(dataDir, $"sede_{sede}"),
-            RutaRutasJson = Path.Combine(dataDir, "rutas.json")
+            RutaDatosSede = Path.Combine(carpetaDatos, $"sede_{sede}"),
+            RutaRutasJson = Path.Combine(carpetaDatos, "rutas.json")
         };
+    }
+
+    private static string ResolverCarpetaDatosPorDefecto()
+    {
+        string enActual = Path.Combine(Directory.GetCurrentDirectory(), "data");
+        if (Directory.Exists(enActual)) return enActual;
+
+        string? dir = AppContext.BaseDirectory;
+        for (int i = 0; i < 4 && !string.IsNullOrEmpty(dir); i++)
+        {
+            string candidato = Path.Combine(dir, "data");
+            if (Directory.Exists(candidato)) return candidato;
+            dir = Directory.GetParent(dir)?.FullName;
+        }
+        return "data";
     }
 
     private static int ParsePuerto(string valor, string tipo) =>

@@ -207,6 +207,189 @@ public static class PruebasApi
                 string html = await htmlResp.Content.ReadAsStringAsync();
                 Verificar((int)htmlResp.StatusCode == 200 && html.Contains("ConviTEC"), "GET / sirve la interfaz web index.html (200)");
             }
+
+            // ───────────────────────────────────────────────
+            Titulo("12. Estrés de estructuras propias (AVL 300 nodos, borrado masivo y MergeSort estable)");
+            var avl = new ArbolAVL<int>();
+            for (int i = 1; i <= 300; i++) avl.InsertarOActualizar($"K{i:D4}", i);
+            Verificar(avl.Cantidad == 300 && avl.Altura <= 10 && avl.EstaBalanceado(),
+                $"AVL con 300 claves secuenciales mantiene altura {avl.Altura} y balance válido");
+            for (int i = 1; i <= 300; i += 2) avl.Eliminar($"K{i:D4}");
+            int[] inOrden = avl.RecorridoInOrden();
+            bool ordenStrict = inOrden.Length == 150;
+            for (int i = 1; i < inOrden.Length; i++) if (inOrden[i - 1] >= inOrden[i]) ordenStrict = false;
+            Verificar(ordenStrict && avl.EstaBalanceado() && !avl.Eliminar("NO_EXISTE"),
+                "AVL mantiene orden e invariante tras eliminar 150 nodos y rechaza clave inexistente");
+
+            var pares = new int[200][];
+            for (int i = 0; i < pares.Length; i++) pares[i] = new[] { i % 10, i };
+            OrdenadorMergeSort.Ordenar(pares, (a, b) => a[0].CompareTo(b[0]));
+            bool estable = true;
+            for (int i = 1; i < pares.Length; i++)
+                if (pares[i - 1][0] > pares[i][0] || (pares[i - 1][0] == pares[i][0] && pares[i - 1][1] > pares[i][1]))
+                    estable = false;
+            Verificar(estable, "OrdenadorMergeSort es estable y correcto sobre 200 elementos con empates");
+
+            // ───────────────────────────────────────────────
+            Titulo("13. Matriz completa del grafo 13x13 (169 pares, simetría y aislamiento Guanacaste)");
+            GrafoMatrizAdyacencia grafo = apps[0].Grafo.ObtenerGrafo();
+            string[] nodos = grafo.ObtenerVertices();
+            int alcanzables = 0, inalcanzables = 0;
+            bool simetrico = true, diagCero = true;
+            var dist = new int[nodos.Length, nodos.Length];
+            for (int i = 0; i < nodos.Length; i++)
+            {
+                ResultadoDijkstra d = MotorDijkstra.Calcular(grafo, nodos[i]);
+                for (int col = 0; col < nodos.Length; col++)
+                {
+                    int v = d.ObtenerDistanciaHacia(nodos[col]);
+                    dist[i, col] = v;
+                    if (i == col && v != 0) diagCero = false;
+                    if (v < GrafoMatrizAdyacencia.Infinito) alcanzables++;
+                    else inalcanzables++;
+                }
+            }
+            for (int i = 0; i < nodos.Length; i++)
+                for (int col = 0; col < nodos.Length; col++)
+                    if (dist[i, col] != dist[col, i]) simetrico = false;
+
+            Verificar(nodos.Length == 13 && diagCero && simetrico, "Grafo 13x13: diagonal cero y simetría bidireccional exacta");
+            Verificar(alcanzables == 125 && inalcanzables == 44,
+                $"Componentes exactos: {alcanzables} pares alcanzables y {inalcanzables} inalcanzables (Guanacaste aislado)");
+            int sjoALim = MotorDijkstra.Calcular(grafo, "San José (Sede)").ObtenerDistanciaHacia("Limón (Sede)");
+            int punALim = MotorDijkstra.Calcular(grafo, "Puntarenas").ObtenerDistanciaHacia("Limón (Sede)");
+            Verificar(sjoALim == 180 && punALim == 295,
+                $"Rutas óptimas verificadas: SJO→LIM={sjoALim} min (vía Turrialba), Puntarenas→LIM={punALim} min");
+
+            // ───────────────────────────────────────────────
+            Titulo("14. Pedido multi-sede en las 4 sedes simultáneas + ítems duplicados");
+            await Enviar("POST", "LIB", "/api/inventario/agregar", "{\"codigo\":\"P4S\",\"nombre\":\"Café de Tarrazú\",\"categoria\":\"Bebidas\",\"precioUnitario\":2500,\"cantidad\":2}");
+            await Enviar("POST", "ALA", "/api/inventario/agregar", "{\"codigo\":\"P4S\",\"nombre\":\"Café de Tarrazú\",\"categoria\":\"Bebidas\",\"precioUnitario\":2500,\"cantidad\":3}");
+            await Enviar("POST", "SJO", "/api/inventario/agregar", "{\"codigo\":\"P4S\",\"nombre\":\"Café de Tarrazú\",\"categoria\":\"Bebidas\",\"precioUnitario\":2500,\"cantidad\":4}");
+            await Enviar("POST", "LIM", "/api/inventario/agregar", "{\"codigo\":\"P4S\",\"nombre\":\"Café de Tarrazú\",\"categoria\":\"Bebidas\",\"precioUnitario\":2500,\"cantidad\":5}");
+            Verificar(await Esperar(async () =>
+            {
+                (int cc, JsonNodo jj) = await Enviar("GET", "SJO", "/api/catalogo");
+                return cc == 200 && TotalCatalogo(jj, "P4S") == 14;
+            }, 4000), "SJO sincronizó P4S total 14 entre las 4 sedes (LIB 2 + ALA 3 + SJO 4 + LIM 5)");
+
+            (c, j) = await Enviar("POST", "SJO", "/api/pedidos",
+                "{\"destinoEntrega\":\"Paraíso\",\"items\":[{\"codigo\":\"P4S\",\"cantidad\":7},{\"codigo\":\"P4S\",\"cantidad\":6}]}");
+            JsonNodo ped4 = j.Obtener("pedido") ?? j;
+            Verificar(c == 201 && ped4.Arreglo("sedesParticipantes").Length == 4 && ped4.Decimal("montoTotal") == 32500m,
+                $"Pedido con ítems duplicados (7+6=13) abastecido por las 4 sedes: total {ped4.Decimal("montoTotal")}");
+            (_, j) = await Enviar("GET", "LIM", "/api/inventario/local");
+            Verificar(Disponible(j, "P4S") == 1 && Reservado(j, "P4S") == 0, "LIM conserva exactamente 1 unidad disponible tras abastecer 4");
+
+            // ───────────────────────────────────────────────
+            Titulo("15. Concurrencia real: 2 sedes compiten por la última unidad en LIM");
+            Task<(int, JsonNodo)> tLib = Enviar("POST", "LIB", "/api/pedidos", "{\"destinoEntrega\":\"Cañas\",\"items\":[{\"codigo\":\"P4S\",\"cantidad\":1}]}");
+            Task<(int, JsonNodo)> tAla = Enviar("POST", "ALA", "/api/pedidos", "{\"destinoEntrega\":\"Heredia\",\"items\":[{\"codigo\":\"P4S\",\"cantidad\":1}]}");
+            (int, JsonNodo)[] resConc = await Task.WhenAll(tLib, tAla);
+            int ganaron = (resConc[0].Item1 == 201 ? 1 : 0) + (resConc[1].Item1 == 201 ? 1 : 0);
+            int rechazados = (resConc[0].Item1 == 422 ? 1 : 0) + (resConc[1].Item1 == 422 ? 1 : 0);
+            (_, j) = await Enviar("GET", "LIM", "/api/inventario/local");
+            Verificar(ganaron == 1 && rechazados == 1 && Disponible(j, "P4S") == 0 && Reservado(j, "P4S") == 0,
+                $"Carrera concurrente resuelta sin sobreventa: {ganaron} aceptado, {rechazados} rechazado, LIM P4S=0/0");
+
+            // ───────────────────────────────────────────────
+            Titulo("16. Consolidación de paradas (POST /api/entregas/siguiente), reinicio y empate Producto Estrella");
+            await Enviar("POST", "SJO", "/api/inventario/agregar", "{\"codigo\":\"P10\",\"nombre\":\"Leche entera\",\"categoria\":\"Lácteos\",\"precioUnitario\":1000,\"cantidad\":20}");
+            await Enviar("POST", "SJO", "/api/inventario/agregar", "{\"codigo\":\"P11\",\"nombre\":\"Yogurt fresa\",\"categoria\":\"Lácteos\",\"precioUnitario\":2000,\"cantidad\":20}");
+            (c, _) = await Enviar("POST", "SJO", "/api/pedidos", "{\"destinoEntrega\":\"Heredia\",\"items\":[{\"codigo\":\"P10\",\"cantidad\":4}]}");
+            Verificar(c == 201, "SJO registra pedido 1 a Heredia (P10 x4 = 4000)");
+            (c, _) = await Enviar("POST", "SJO", "/api/pedidos", "{\"destinoEntrega\":\"Heredia\",\"items\":[{\"codigo\":\"P11\",\"cantidad\":2}]}");
+            Verificar(c == 201, "SJO registra pedido 2 a Heredia (P11 x2 = 4000)");
+            (c, _) = await Enviar("POST", "SJO", "/api/pedidos", "{\"destinoEntrega\":\"Guápiles\",\"items\":[{\"codigo\":\"P10\",\"cantidad\":1}]}");
+            Verificar(c == 201, "SJO registra pedido 3 a Guápiles (P10 x1 = 1000)");
+
+            (c, j) = await Enviar("POST", "SJO", "/api/entregas/siguiente");
+            JsonNodo paso1 = j.Obtener("paso") ?? j;
+            Verificar(c == 200 && !j.Bool("terminado") && paso1.Cadena("hasta") == "Heredia" &&
+                      paso1.Arreglo("pedidos").Length == 2 && paso1.Entero("tiempoAcumuladoMin") == 20,
+                $"Parada 1 consolidó {paso1.Arreglo("pedidos").Length} pedidos en Heredia (20 min acumulados)");
+
+            // Entregar el resto (Paraíso desde Heredia = 80 min -> 100 acum; Guápiles desde Paraíso = 125 min -> 225 acum)
+            (c, j) = await Enviar("POST", "SJO", "/api/entregas/siguiente");
+            JsonNodo paso2 = j.Obtener("paso") ?? j;
+            Verificar(c == 200 && !j.Bool("terminado") && paso2.Cadena("hasta") == "Paraíso" && paso2.Entero("tiempoAcumuladoMin") == 100,
+                $"Parada 2 recalculada desde Heredia: {paso2.Cadena("hasta")} (acumulado {paso2.Entero("tiempoAcumuladoMin")} min)");
+            (c, j) = await Enviar("POST", "SJO", "/api/entregas/siguiente");
+            JsonNodo paso3 = j.Obtener("paso") ?? j;
+            Verificar(c == 200 && !j.Bool("terminado") && paso3.Cadena("hasta") == "Guápiles" && paso3.Entero("tiempoAcumuladoMin") == 225,
+                $"Parada 3 recalculada desde Paraíso: {paso3.Cadena("hasta")} (acumulado {paso3.Entero("tiempoAcumuladoMin")} min)");
+            (c, j) = await Enviar("POST", "SJO", "/api/entregas/siguiente");
+            Verificar(c == 200 && j.Bool("terminado") && j.Entero("tiempoTotalMin") == 225, "Recorrido finalizado con 225 min totales");
+            (c, j) = await Enviar("POST", "SJO", "/api/entregas/reiniciar");
+            Verificar(c == 200 && j.Cadena("ubicacionActual") == "San José (Sede)", "POST /api/entregas/reiniciar vuelve el camión a San José (Sede)");
+
+            (c, j) = await Enviar("GET", "SJO", "/api/estadisticas/peores-pedidos?limite=0");
+            Verificar(c == 200 && j.Tipo == TipoJson.Arreglo && j.Elementos.Length == 4 &&
+                      j.Elementos[0].Cadena("destinoEntrega") == "Guápiles",
+                "Peores pedidos (MergeSort): Guápiles (1000/225 = 4.44 ₡/min) ocupa el puesto #1");
+            (c, _) = await Enviar("GET", "SJO", "/api/estadisticas/peores-pedidos?limite=-1");
+            Verificar(c == 400, "Parámetro limite=-1 rechazado con 400");
+
+            // ───────────────────────────────────────────────
+            Titulo("17. Caída de sede proveedora (timeout) y liberación automática en las demás");
+            await Enviar("POST", "ALA", "/api/inventario/agregar", "{\"codigo\":\"PTM\",\"nombre\":\"Té frío\",\"categoria\":\"Bebidas\",\"precioUnitario\":800,\"cantidad\":2}");
+            await Enviar("POST", "LIM", "/api/inventario/agregar", "{\"codigo\":\"PTM\",\"nombre\":\"Té frío\",\"categoria\":\"Bebidas\",\"precioUnitario\":800,\"cantidad\":3}");
+            Verificar(await Esperar(async () =>
+            {
+                (int cc, JsonNodo jj) = await Enviar("GET", "SJO", "/api/catalogo");
+                return cc == 200 && TotalCatalogo(jj, "PTM") == 5;
+            }, 4000), "SJO ve PTM total 5 (ALA 2 + LIM 3)");
+
+            apps[2].Mensajeria.TimeoutReservaMs = 350;
+            red.De("LIM").Pausar();
+            (c, j) = await Enviar("POST", "SJO", "/api/pedidos", "{\"destinoEntrega\":\"Cartago\",\"items\":[{\"codigo\":\"PTM\",\"cantidad\":5}]}");
+            Verificar(c == 422 && j.Cadena("estadoReserva") == "RechazadaTimeout",
+                "Pedido con LIM caída se rechaza por timeout (422 RechazadaTimeout)");
+            (_, j) = await Enviar("GET", "ALA", "/api/inventario/local");
+            Verificar(Disponible(j, "PTM") == 2 && Reservado(j, "PTM") == 0,
+                "ALA liberó las 2 unidades reservadas tras timeout de LIM");
+            red.De("LIM").Reanudar();
+
+            // ───────────────────────────────────────────────
+            Titulo("18. Persistencia en disco y reinicio real en frío de SJO");
+            int prodAntes = apps[2].Inventario.CantidadProductos;
+            int pedAntes = apps[2].Pedidos.CantidadHistorial;
+            int venAntes = apps[2].Estadisticas.CantidadVentas;
+            decimal ingAntes = apps[2].Estadisticas.ObtenerIngresosTotales();
+            apps[2].Dispose();
+
+            SedeConfig cfgSjo = SedeConfig.DesdeArgs(new[] { "--sede=SJO", $"--puerto={Puerto("SJO")}", $"--dataDir={dir}" });
+            apps[2] = new AplicacionSede(cfgSjo, red.De("SJO"), log);
+            apps[2].IniciarMensajeria();
+            Verificar(apps[2].IniciarHttp(soloLocal: true), "SJO reinició correctamente sobre el mismo puerto y carpeta de datos");
+            Verificar(apps[2].Inventario.CantidadProductos == prodAntes &&
+                      apps[2].Pedidos.CantidadHistorial == pedAntes &&
+                      apps[2].Estadisticas.CantidadVentas == venAntes &&
+                      apps[2].Estadisticas.ObtenerIngresosTotales() == ingAntes,
+                $"Estado recuperado intacto tras reinicio: {prodAntes} productos, {pedAntes} pedidos, {venAntes} ventas (₡{ingAntes})");
+
+            (c, j) = await Enviar("POST", "SJO", "/api/pedidos", "{\"destinoEntrega\":\"Cartago\",\"items\":[{\"codigo\":\"P10\",\"cantidad\":1}]}");
+            string nuevoId = (j.Obtener("pedido") ?? j).Cadena("idPedido");
+            Verificar(c == 201 && nuevoId == $"PED-SJO-{pedAntes + 1:D4}",
+                $"Consecutivo tras reinicio sin colisión: {nuevoId}");
+
+            // ───────────────────────────────────────────────
+            Titulo("19. Seguridad HTTP (path traversal), CORS, HEAD y activos estáticos");
+            using (HttpResponseMessage trav1 = await _http.GetAsync($"http://localhost:{Puerto("LIB")}/../Dominio.cs"))
+                Verificar((int)trav1.StatusCode == 404, "Path traversal /../Dominio.cs bloqueado (404)");
+            using (HttpResponseMessage trav2 = await _http.GetAsync($"http://localhost:{Puerto("LIB")}/..%2fProgram.cs"))
+                Verificar((int)trav2.StatusCode == 404, "Path traversal codificado /..%2fProgram.cs bloqueado (404)");
+            using (var optReq = new HttpRequestMessage(HttpMethod.Options, $"http://localhost:{Puerto("LIB")}/api/pedidos"))
+            using (HttpResponseMessage optResp = await _http.SendAsync(optReq))
+                Verificar((int)optResp.StatusCode == 204 && optResp.Headers.Contains("Access-Control-Allow-Origin"),
+                    "Preflight CORS OPTIONS /api/pedidos responde 204 con cabecera CORS");
+            using (var headReq = new HttpRequestMessage(HttpMethod.Head, $"http://localhost:{Puerto("LIB")}/"))
+            using (HttpResponseMessage headResp = await _http.SendAsync(headReq))
+                Verificar((int)headResp.StatusCode == 200, "HEAD / responde 200 OK");
+            using (HttpResponseMessage jsResp = await _http.GetAsync($"http://localhost:{Puerto("LIB")}/app.js"))
+            using (HttpResponseMessage cssResp = await _http.GetAsync($"http://localhost:{Puerto("LIB")}/estilos.css"))
+                Verificar((int)jsResp.StatusCode == 200 && (int)cssResp.StatusCode == 200,
+                    "Archivos estáticos /app.js y /estilos.css servidos correctamente (200)");
         }
         finally
         {

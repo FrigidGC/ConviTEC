@@ -16,25 +16,26 @@ dotnet run -- --sede=ALA      # http://localhost:5002
 dotnet run -- --sede=SJO      # http://localhost:5003
 dotnet run -- --sede=LIM      # http://localhost:5004
 ```
-O todas a la vez: `.\iniciar_sedes.ps1` (Windows) / `./iniciar_sedes.sh` (Linux/macOS).
+O todas a la vez en Windows: `.\iniciar_sedes.ps1` (o `.\iniciar_sedes.ps1 -AbrirWeb` para abrir la web automáticamente); en Linux/macOS: `./iniciar_sedes.sh`.
 
 Al abrir `http://localhost:5001` (o `5002`, `5003`, `5004`) en el navegador se carga la **interfaz web** de esa sede (inventario local, catálogo global, realizar pedido, entregas por Dijkstra, agregar unidades, historial de pedidos/ventas, producto estrella y peores pedidos).
 
 Opciones: `--puerto=`, `--rabbitHost=`, `--rabbitPuerto=`, `--rabbitUser=`, `--rabbitPass=`, `--dataDir=`.
 
-**Dos o más computadoras:** ver [DESPLIEGUE.md](DESPLIEGUE.md) (script `configurar_red.ps1` para firewall, permisos HTTP y usuario de RabbitMQ, y comandos por máquina).
+**Dos o más computadoras (Windows):** ver [DESPLIEGUE.md](DESPLIEGUE.md) (script `configurar_red.ps1` para firewall, permisos HTTP y usuario de RabbitMQ, y comandos por máquina).
 
 **Atributo de Diseño (DI1–DI4):** ver [DISEÑO.md](DISEÑO.md).
 
 ## Pruebas (no requieren RabbitMQ)
-Se pueden ejecutar con `dotnet run -- <opción>` o con `./run.sh <opción>`:
+En Windows se ejecutan con `dotnet run -- <opción>` (en Linux/macOS también con `./run.sh <opción>`):
 
 | Comando | Qué prueba |
 |---|---|
-| `./run.sh --prueba-inventario` | AVL, inventario local, MergeSort, estadísticas (12 pruebas) |
-| `./run.sh --test-dijkstra` | Grafo y rutas óptimas (5 pruebas) |
-| `./run.sh --prueba-mensajeria [--verbose]` | Protocolo de reservas, timeouts, lápidas y TTL (24 pruebas) |
-| `./run.sh --prueba-api [--verbose]` | 4 sedes completas con API HTTP en memoria (50 verificaciones) |
+| `dotnet run -- --prueba-todo` | Ejecuta todas las suites y pruebas exhaustivas (122 verificaciones) |
+| `dotnet run -- --prueba-inventario` | AVL, inventario local, MergeSort, estadísticas (12 pruebas) |
+| `dotnet run -- --test-dijkstra` | Grafo y rutas óptimas (5 pruebas) |
+| `dotnet run -- --prueba-mensajeria [--verbose]` | Protocolo de reservas, timeouts, lápidas y TTL (24 pruebas) |
+| `dotnet run -- --prueba-api [--verbose]` | 4 sedes HTTP, grafo 13×13, concurrencia, timeout, reinicio desde disco y seguridad (81 verificaciones) |
 
 ## API REST
 Ver [API.md](API.md). Importante: en PowerShell 5.1 envíe el cuerpo como bytes UTF-8 si lleva tildes:

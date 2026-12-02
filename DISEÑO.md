@@ -135,10 +135,11 @@ El diseño se validó contra todos los requerimientos funcionales, no funcionale
 
 | Suite / Verificación | Comando | Cobertura validada | Resultado |
 |---|---|---|---|
-| **Estructuras, AVL, inventario y analítica** | `./run.sh --prueba-inventario` | Rotaciones AVL (LL, RR, LR, RL) ante carga secuencial, reservas/reversiones por pedido, persistencia JSON, `MergeSort`, producto estrella y peores pedidos. | **12 / 12 pruebas superadas** |
-| **Grafo y ruteo Dijkstra** | `./run.sh --test-dijkstra` | Carga de `data/rutas.json` (13 vértices, 15 rutas), caminos óptimos multi-tramo y aislamiento de Guanacaste (`Liberia`/`Cañas` hacia el Valle Central = inalcanzable). | **5 / 5 pruebas superadas** |
-| **Mensajería, concurrencia y tolerancia a fallos** | `./run.sh --prueba-mensajeria` | Sincronización `Snapshot`/`Delta`, préstamos multi-sede, rechazo por falta de stock, timeout por sede caída, lápidas y expiración TTL de reservas huérfanas. | **24 / 24 pruebas superadas** |
-| **Integración completa de 4 sedes y API HTTP** | `./run.sh --prueba-api` | 4 instancias completas levantadas en paralelo con HTTP real, catálogo global sincronizado, pedidos inter-sede, rollback Guanacaste→Cartago, entregas iterativas consolidadas, ventas, estadísticas y recarga desde disco tras reinicio. | **50 / 50 verificaciones superadas** |
+| **Estructuras, AVL, inventario y analítica** | `dotnet run -- --prueba-inventario` | Rotaciones AVL (LL, RR, LR, RL) ante carga secuencial, reservas/reversiones por pedido, persistencia JSON, `MergeSort`, producto estrella y peores pedidos. | **12 / 12 pruebas superadas** |
+| **Grafo y ruteo Dijkstra** | `dotnet run -- --test-dijkstra` | Carga de `data/rutas.json` (13 vértices, 15 rutas), caminos óptimos multi-tramo y aislamiento de Guanacaste (`Liberia`/`Cañas` hacia el Valle Central = inalcanzable). | **5 / 5 pruebas superadas** |
+| **Mensajería, concurrencia y tolerancia a fallos** | `dotnet run -- --prueba-mensajeria` | Sincronización `Snapshot`/`Delta`, préstamos multi-sede, rechazo por falta de stock, timeout por sede caída, lápidas y expiración TTL de reservas huérfanas. | **24 / 24 pruebas superadas** |
+| **Integración completa de 4 sedes, API HTTP y casos borde** | `dotnet run -- --prueba-api` | 4 instancias completas HTTP, matriz 13×13 (169 pares), préstamo en 4 sedes simultáneas, carrera concurrente sin sobreventa, consolidación Dijkstra, timeout por sede caída, reinicio en frío desde disco, path traversal y CORS. | **81 / 81 verificaciones superadas** |
+| **Suite completa consolidada** | `dotnet run -- --prueba-todo` | Ejecución unificada de las 4 suites anteriores en Windows y Linux. | **122 / 122 verificaciones superadas** |
 
 ### Validación de consideraciones de ingeniería (DI4)
 

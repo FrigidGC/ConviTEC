@@ -253,7 +253,18 @@ public sealed class GestorConexionRabbitMQ : IDisposable
         try
         {
             var cliente = new TcpClient();
-            if (!cliente.ConnectAsync(_config.RabbitHost, _config.RabbitPuerto).Wait(espera) || !cliente.Connected)
+            using var cts = new CancellationTokenSource(espera);
+            try
+            {
+                cliente.ConnectAsync(_config.RabbitHost, _config.RabbitPuerto, cts.Token).AsTask().GetAwaiter().GetResult();
+            }
+            catch (OperationCanceledException)
+            {
+                cliente.Close();
+                UltimoError = $"Tiempo agotado conectando a RabbitMQ ({_config.RabbitHost}:{_config.RabbitPuerto}).";
+                return false;
+            }
+            if (!cliente.Connected)
             {
                 cliente.Close();
                 UltimoError = $"Tiempo agotado conectando a RabbitMQ ({_config.RabbitHost}:{_config.RabbitPuerto}).";

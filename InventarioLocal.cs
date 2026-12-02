@@ -40,6 +40,7 @@ public sealed class InventarioLocal : IInventarioLocal
     private readonly ArbolAVL<ItemInventario> _arbol = new();
     private readonly ArregloDinamico<ReservaPedidoActiva> _reservasPedidos = new(8);
     private readonly object _lock = new();
+    private readonly object _lockArchivo = new();
 
     public string? RutaArchivoPersistencia { get; set; }
     public event Action? AlCambiarInventario;
@@ -435,19 +436,15 @@ public sealed class InventarioLocal : IInventarioLocal
 
     public void GuardarEnArchivo(string rutaArchivo)
     {
-        if (string.IsNullOrWhiteSpace(rutaArchivo))
-            throw new ArgumentException("La ruta del archivo es obligatoria.");
-
-        string? dir = Path.GetDirectoryName(rutaArchivo);
-        if (!string.IsNullOrWhiteSpace(dir)) Directory.CreateDirectory(dir);
-        File.WriteAllText(rutaArchivo, AJson());
+        lock (_lockArchivo)
+            ArchivoSeguro.EscribirUtf8Atomico(rutaArchivo, AJson());
     }
 
     public int CargarDesdeArchivo(string rutaArchivo)
     {
         if (string.IsNullOrWhiteSpace(rutaArchivo) || !File.Exists(rutaArchivo))
             return 0;
-        return CargarDesdeJson(File.ReadAllText(rutaArchivo));
+        return CargarDesdeJson(ArchivoSeguro.LeerUtf8(rutaArchivo));
     }
 
     private void NotificarYPersistir()
