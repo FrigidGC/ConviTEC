@@ -610,16 +610,13 @@ function activarEntregas() {
 
 // ----- Agregar unidades al inventario local -----
 let avisoStock = ""; // resultado del último registro, se muestra una sola vez
+const VALOR_PRODUCTO_NUEVO = "__NUEVO__";
 
 async function vistaAgregarStock() {
   const productos = await Api.catalogoGlobal();
   const aviso = avisoStock;
   avisoStock = "";
-
-  if (productos.length === 0) {
-    return `<h2>Agregar unidades</h2>
-      <div class="tarjeta vacio">No hay productos en el catálogo.</div>`;
-  }
+  const sinCatalogo = productos.length === 0;
 
   const opciones = productos.map(p => {
     const local = p.existencias[sede.codigo] || 0;
@@ -636,6 +633,7 @@ async function vistaAgregarStock() {
           <select id="stock-producto">
             <option value="">Seleccione un producto</option>
             ${opciones}
+            <option value="${VALOR_PRODUCTO_NUEVO}" ${sinCatalogo ? "selected" : ""}>+ Registrar producto nuevo...</option>
           </select>
         </div>
         <div>
@@ -644,19 +642,54 @@ async function vistaAgregarStock() {
         </div>
         <button id="btn-stock" class="boton" type="button">Agregar al inventario</button>
       </div>
+      <div id="bloque-nuevo-producto" class="bloque-pedido" ${sinCatalogo ? "" : "hidden"}>
+        <div>
+          <label for="stock-nuevo-codigo">Código</label>
+          <input id="stock-nuevo-codigo" type="text" placeholder="Ej. P013">
+        </div>
+        <div>
+          <label for="stock-nuevo-nombre">Nombre</label>
+          <input id="stock-nuevo-nombre" type="text" placeholder="Nombre del producto">
+        </div>
+        <div>
+          <label for="stock-nuevo-categoria">Categoría</label>
+          <input id="stock-nuevo-categoria" type="text" placeholder="Ej. Bebidas">
+        </div>
+        <div>
+          <label for="stock-nuevo-descripcion">Descripción</label>
+          <input id="stock-nuevo-descripcion" type="text" placeholder="Opcional">
+        </div>
+        <div>
+          <label for="stock-nuevo-precio">Precio unitario (₡)</label>
+          <input id="stock-nuevo-precio" type="number" min="1" step="any" placeholder="0">
+        </div>
+      </div>
       <div id="resultado-stock">${aviso}</div>
     </div>`;
 }
 
 async function enviarStock() {
   const boton = document.getElementById("btn-stock");
-  const codigo = document.getElementById("stock-producto").value;
+  const seleccionado = document.getElementById("stock-producto").value;
   const texto = document.getElementById("stock-cantidad").value.trim();
   const cantidad = texto === "" ? NaN : Number(texto);
 
+  let codigo = seleccionado;
+  let nuevoProducto = null;
+  if (seleccionado === VALOR_PRODUCTO_NUEVO) {
+    codigo = document.getElementById("stock-nuevo-codigo").value.trim();
+    const precioTexto = document.getElementById("stock-nuevo-precio").value.trim();
+    nuevoProducto = {
+      nombre: document.getElementById("stock-nuevo-nombre").value.trim(),
+      categoria: document.getElementById("stock-nuevo-categoria").value.trim(),
+      descripcion: document.getElementById("stock-nuevo-descripcion").value.trim(),
+      precioUnitario: precioTexto === "" ? NaN : Number(precioTexto),
+    };
+  }
+
   boton.disabled = true;
   try {
-    const res = await Api.agregarUnidades(sede.codigo, codigo, cantidad);
+    const res = await Api.agregarUnidades(sede.codigo, codigo, cantidad, nuevoProducto);
     if (!res.aceptado) {
       document.getElementById("resultado-stock").innerHTML =
         `<div class="resultado error"><b>No se pudo agregar.</b> ${esc(res.mensaje)}</div>`;
@@ -677,6 +710,11 @@ async function enviarStock() {
 }
 
 function activarStock() {
+  const select = document.getElementById("stock-producto");
+  const bloqueNuevo = document.getElementById("bloque-nuevo-producto");
+  select.addEventListener("change", () => {
+    bloqueNuevo.hidden = select.value !== VALOR_PRODUCTO_NUEVO;
+  });
   document.getElementById("btn-stock").addEventListener("click", enviarStock);
 }
 

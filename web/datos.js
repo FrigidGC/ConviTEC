@@ -261,11 +261,26 @@ const Api = {
     return data;
   },
 
-  // Suma unidades al inventario local y sincroniza con las demás sedes vía RabbitMQ.
-  async agregarUnidades(codigoSede, codigoProducto, cantidad) {
-    if (!codigoProducto) return { aceptado: false, mensaje: "Debe seleccionar un producto." };
+  // Suma unidades al inventario local (o registra un producto nuevo) y sincroniza con las demás sedes vía RabbitMQ.
+  async agregarUnidades(codigoSede, codigoProducto, cantidad, nuevoProducto = null) {
+    const codigo = (codigoProducto || "").trim();
+    if (!codigo) return { aceptado: false, mensaje: "Debe seleccionar o indicar un producto." };
     if (!Number.isInteger(cantidad) || cantidad <= 0) {
       return { aceptado: false, mensaje: "La cantidad debe ser un número entero mayor a cero." };
+    }
+
+    const cuerpo = { codigo, cantidad };
+    if (nuevoProducto) {
+      const nombre = (nuevoProducto.nombre || "").trim();
+      const precio = Number(nuevoProducto.precioUnitario);
+      if (!nombre) return { aceptado: false, mensaje: "Producto nuevo: el nombre es obligatorio." };
+      if (!Number.isFinite(precio) || precio <= 0) {
+        return { aceptado: false, mensaje: "Producto nuevo: el precio unitario debe ser mayor a cero." };
+      }
+      cuerpo.nombre = nombre;
+      cuerpo.descripcion = (nuevoProducto.descripcion || "").trim();
+      cuerpo.categoria = (nuevoProducto.categoria || "").trim();
+      cuerpo.precioUnitario = precio;
     }
 
     const { ok, data } = await pedirJson(
@@ -273,7 +288,7 @@ const Api = {
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ codigo: codigoProducto, cantidad }),
+        body: JSON.stringify(cuerpo),
       },
       [400]
     );
