@@ -1,148 +1,441 @@
-# Documento de Diseño — ConviTEC (Atributo DI1–DI4)
+# ConviTEC: Documentación del Proyecto 2
 
-Curso: **CE1103 Algoritmos y Estructuras de Datos I** — Instituto Tecnológico de Costa Rica  
-Proyecto 2: Sistema distribuido de inventario y planificación de entregas
+**CE1103 Algoritmos y Estructuras de Datos 1**  
+Instituto Tecnológico de Costa Rica  
+
+**Profesor:**  
+Santiago Gamboa Ramírez  
+
+**Integrantes:**  
+Mathias Araya Gómez  
+Santiago Allon Quesada  
+Gerald Calderón Navarro  
+Felipe Guerrero Cervantes  
+
+## Control del equipo
+
+| Rol | Integrante | Archivos / áreas |
+|---|---|---|
+| Frontend web y documentación | Mathias | `web/`, `README.md`, UML, este documento |
+| Estructuras de datos, catálogo y analítica (AVL, listas, arreglos, MergeSort) | Felipe | `Estructuras.cs`, `ArbolAVL.cs`, `InventarioLocal.cs`, `InventarioAnalitica.cs`, `CatalogoGlobal.cs`, `Dominio.cs`, `run.sh` |
+| Grafo y Dijkstra | Santiago | `GrafoDijkstra.cs`, `MotorDijkstra.cs`, `ResultadoDijkstra.cs`, `ServicioGrafoDistribucion.cs`, `data/rutas.json` |
+| Mensajería y API de sede | Gerald | `Mensajeria.cs`, `ServicioMensajeria.cs`, `ProtocoloReserva.cs`, `ApiSede.cs`, `ServidorHttp.cs`, `CoordinadorPedidos.cs`, `ServicioPedidos.cs`, `ServicioEntregas.cs`, `AplicacionSede.cs`, `Json.cs`, `Program.cs` |
 
 ---
 
 ## 1. Identificación de necesidades y requerimientos (DI1)
 
-ConviTEC opera cuatro sedes independientes en Costa Rica (**Liberia**, **Alajuela**, **San José** y **Limón**). Cada sede gestiona su inventario local, recibe pedidos con abastecimiento compartido entre sedes y planifica recorridos de reparto sobre la red vial nacional (donde Guanacaste conforma un componente conexo aislado del resto del país).
+Cada requerimiento tiene un identificador único. Los RF son funcionales y los RNF no funcionales.
 
 ### 1.1 Requerimientos funcionales
 
-| ID | Requerimiento funcional |
-|---|---|
-| **RF-01** | Administrar el inventario local de productos (código, nombre, descripción, categoría, precio unitario y existencias) permitiendo altas, incremento de unidades y rebajas por pedido confirmado. |
-| **RF-02** | Mantener en cada sede una vista actualizada del catálogo global con la disponibilidad por sede, alimentada únicamente por paso de mensajes. |
-| **RF-03** | Registrar pedidos de uno o varios productos verificando disponibilidad combinada entre el inventario local y las demás sedes. |
-| **RF-04** | Validar antes de confirmar un pedido que exista una ruta terrestre válida desde la sede receptora hacia el punto de entrega solicitado. |
-| **RF-05** | Ejecutar reserva distribuida consistente: si falta stock, falla una sede o el destino es inalcanzable, cancelar el pedido completo y liberar todas las unidades apartadas. |
-| **RF-06** | Cargar la red de distribución desde un archivo JSON como un grafo no dirigido y ponderado por minutos de traslado sobre una matriz de adyacencia. |
-| **RF-07** | Planificar el recorrido de entregas seleccionando iterativamente con Dijkstra el destino pendiente más cercano desde la ubicación actual del vehículo, consolidando pedidos del mismo destino en una sola parada. |
-| **RF-08** | Transformar los pedidos entregados en ventas registrando fecha, detalle, monto total y tiempo acumulado de traslado desde la salida de la sede. |
-| **RF-09** | Calcular estadísticas por sede: historial de ventas, producto estrella por ingresos totales y ranking de peores pedidos según rendimiento ($\text{Monto} / \text{Tiempo de traslado}$). |
-| **RF-10** | Ofrecer una interfaz web por sede para operar consultas, pedidos, entregas e ingreso de inventario sin acceso directo a archivos de otras sedes. |
-
-### 1.2 Requerimientos no funcionales y consideraciones de ingeniería
-
-| ID | Categoría | Descripción y aplicación al problema |
+| ID | Requerimiento | Fuente |
 |---|---|---|
-| **RNF-01** | **Estructuras y algoritmos propios** | Prohibido usar colecciones genéricas nativas, `LINQ`, `Sort()` o gestores de bases de datos. Catálogo e historiales sobre estructura jerárquica auto-balanceada, grafo en matriz de adyacencia y ordenamiento propio. |
-| **RNF-02** | **Aislamiento y distribución** | Cuatro procesos independientes desplegables en dos o más computadoras en red local, comunicados exclusivamente mediante RabbitMQ (AMQP 0-9-1). |
-| **RNF-03** | **Persistencia y recuperación** | Cada sede persiste su estado en archivos JSON propios (`inventario.json`, `pedidos.json`, `ventas.json`) y reconstruye sus estructuras en memoria al reiniciar. |
-| **RNF-04** | **Salud y seguridad pública** | ConviTEC comercializa alimentos, lácteos, bebidas y artículos de aseo. Evitar sobreventa y rechazar de inmediato destinos sin ruta terrestre impide despachos retenidos en tránsito que comprometan la cadena de frío o la inocuidad de perecederos. |
-| **RNF-05** | **Carbono neto cero y ambiente** | Consolidar todos los pedidos de un mismo destino en una única parada y elegir en cada tramo el camino mínimo con Dijkstra reduce kilómetros recorridos, consumo de combustible y emisiones de $\text{CO}_2$ de la flota repartidora. |
-| **RNF-06** | **Costo total del ciclo de vida** | El sistema compila en C# sobre .NET 8 sin licencias propietarias, sin motores de base de datos externos y con cliente AMQP ligero sobre TCP, reduciendo consumo de memoria, mantenimiento e infraestructura en tienda. |
-| **RNF-07** | **Recursos, factores sociales y culturales** | La interfaz web está redactada en español costarricense, expresa montos en colones (`₡`) y contempla la realidad geográfica regional (operación autónoma de Guanacaste aun sin conexión vial en el grafo con el Valle Central). |
-| **RNF-08** | **Tolerancia a fallos de red** | Los bloqueos temporales de stock incluyen expiración automática (TTL), correlación única por transacción y reconexión automática al broker cada 3 segundos. |
+| RF-01 | Consultar el catálogo global de productos con su disponibilidad en cada sede. | Gestión de productos |
+| RF-02 | Consultar el inventario local (productos, precios y cantidades). | Consultas |
+| RF-03 | Incorporar nuevas unidades al inventario local. | Gestión de productos |
+| RF-04 | Descontar existencias por ventas y pedidos. | Gestión de productos |
+| RF-05 | Sincronizar el inventario global entre sedes mediante mensajes. | Gestión de productos |
+| RF-06 | Registrar pedidos con uno o varios productos, cantidades y punto de entrega. | Gestión de pedidos |
+| RF-07 | Validar la disponibilidad de productos en distintas sedes y reservarlos. | Gestión de pedidos |
+| RF-08 | Validar que exista ruta hacia el destino; si no, rechazar con una explicación. | Gestión de pedidos |
+| RF-09 | Cancelar el pedido completo y liberar las reservas cuando no pueda completarse. | Gestión de pedidos |
+| RF-10 | Al confirmar un pedido, actualizar los inventarios de las sedes involucradas. | Gestión de pedidos |
+| RF-11 | Registrar y consultar el historial de pedidos de la sede. | Gestión de pedidos |
+| RF-12 | Consultar los pedidos pendientes de entrega. | Gestión de pedidos |
+| RF-13 | Cargar el grafo de distribución desde un archivo JSON. | Distribución |
+| RF-14 | Calcular el camino más corto con Dijkstra. | Distribución |
+| RF-15 | Seleccionar el destino pendiente de menor tiempo, recalcular tras cada entrega y consolidar pedidos del mismo destino. | Distribución |
+| RF-16 | Calcular el tiempo total del recorrido. | Distribución |
+| RF-17 | Registrar ventas y pedidos entregados; consultar el historial de ventas por sede. | Ventas |
+| RF-18 | Identificar el producto estrella (unidades vendidas × precio unitario). | Ventas |
+| RF-19 | Identificar los pedidos entregados con menor rendimiento (monto ÷ tiempo de traslado). | Ventas |
+| RF-20 | Ofrecer una interfaz web por sede donde cada sede solo ve sus propios registros, salvo el catálogo global. | Interfaz |
+| RF-21 | Persistir la información en archivos locales y reconstruir las estructuras al iniciar. | Persistencia |
 
-> Nota sobre alcances físicos no aplicables: la normativa eléctrica o estructural de vehículos y bodegas físicas **no aplica** al alcance lógico del software, aunque el modelo de datos respeta las ventanas operativas de salida (11:00 a. m. y 3:00 p. m.).
+### 1.2 Requerimientos no funcionales
 
----
-
-## 2. Alternativas de solución y análisis comparativo (DI2)
-
-Se formularon dos arquitecturas claramente diferenciables tanto en topología de comunicación como en estructuras de datos en memoria.
-
-### 2.1 Alternativa A — Nodo coordinador maestro, listas lineales y consulta bajo demanda
-
-En esta propuesta existe una sede designada como **Coordinador Maestro** que concentra la tabla global de existencias. Las demás sedes almacenan sus productos en arreglos dinámicos ordenados linealmente (`ArregloDinamico` con búsqueda binaria e inserción por desplazamiento $O(n)$) y cada vez que un dependiente consulta el catálogo o crea un pedido, la sede consulta sincrónicamente al nodo maestro mediante colas RPC. Para las entregas, la ruta completa se precalcula una sola vez al salir de la sede usando listas de adyacencia.
-
-```mermaid
-flowchart TD
-    S1["Sede LIB<br/>Arreglo ordenado O(n)"] <-->|"Consulta RPC síncrona"| M["Broker + Nodo Maestro Central<br/>Índice único de stock"]
-    S2["Sede ALA<br/>Arreglo ordenado O(n)"] <-->|"Consulta RPC síncrona"| M
-    S3["Sede LIM<br/>Arreglo ordenado O(n)"] <-->|"Consulta RPC síncrona"| M
-    M <--> SJO["Sede SJO (Maestro)<br/>Punto único de fallo"]
-```
-
-### 2.2 Alternativa B — Pares simétricos orientados a eventos, Árbol AVL y Dijkstra iterativo
-
-Cada una de las cuatro sedes es completamente **simétrica y autónoma** (sin nodo maestro). El inventario local y la réplica del catálogo global se indexan en **Árboles AVL** propios ($O(\log n)$ garantizado en búsqueda, inserción y borrado). Los cambios de stock se difunden asíncronamente por un *exchange* `fanout` (`SYNC_INVENTARIO`), mientras que las reservas entre sedes usan colas directas con confirmación de dos fases y compensación (`RESERVAR_STOCK` / `CONFIRMAR_RESERVA` / `LIBERAR_RESERVA`). El grafo se almacena en matriz de adyacencia y recalcula Dijkstra desde la parada actual tras cada entrega.
-
-```mermaid
-flowchart LR
-    LIB["Sede LIB<br/>AVL Local + AVL Catálogo"] <==>|"Fanout SYNC + Direct Reservas"| RMQ[["RabbitMQ<br/>AMQP 0-9-1"]]
-    ALA["Sede ALA<br/>AVL Local + AVL Catálogo"] <==>|"Fanout SYNC + Direct Reservas"| RMQ
-    SJO["Sede SJO<br/>AVL Local + AVL Catálogo"] <==>|"Fanout SYNC + Direct Reservas"| RMQ
-    LIM["Sede LIM<br/>AVL Local + AVL Catálogo"] <==>|"Fanout SYNC + Direct Reservas"| RMQ
-```
-
-### 2.3 Comparación multicriterio
-
-| Criterio | Alternativa A (Maestro + Arreglo ordenado) | Alternativa B (Simétrica + AVL + Eventos) |
+| ID | Requerimiento | Categoría |
 |---|---|---|
-| **Complejidad en catálogo local (RF-01, RNF-01)** | Búsqueda $O(\log n)$, pero inserción/baja $O(n)$ por corrimiento de memoria; no cumple estructura jerárquica pura. | Búsqueda, alta y baja en $O(\log n)$ peor caso mediante rotaciones AVL; cumple estructura jerárquica estricta. |
-| **Disponibilidad ante caída de una sede (RNF-02, RNF-08)** | Baja: si cae el nodo maestro, ninguna sede puede consultar el catálogo global ni coordinar pedidos. | Alta: si una sede cae, las otras tres siguen operando con su réplica local y rechazan limpiamente por timeout solo reservas hacia la sede caída. |
-| **Latencia de consulta del catálogo (RF-02)** | Requiere viaje de red por cada consulta de pantalla. | Lectura local inmediata en memoria ($O(n)$ in-orden sobre AVL) alimentada previamente por eventos `SYNC_INVENTARIO`. |
-| **Costo de ciclo de vida y recursos (RNF-06)** | Mayor tráfico de red constante por lecturas repetidas al maestro. | Tráfico mínimo: solo viajan deltas cuando cambia el stock o se negocia un pedido inter-sede. |
-| **Carbono neto cero y ruteo (RF-07, RNF-05)** | Ruta estática inicial no se adapta si entran pedidos nuevos o cambia el estado operativo. | Recálculo iterativo desde la ubicación real del vehículo y entrega consolidada por parada, minimizando tiempo en ruta. |
-| **Salud y seguridad de inventario (RNF-04)** | Riesgo de bloqueos huérfanos si el maestro se desconecta a mitad de pedido. | Reservas con TTL de expiración, lápidas anti-reordenamiento y reversión automática ante destinos inalcanzables. |
-
-### 2.4 Selección de la solución
-
-Se selecciona la **Alternativa B**. Es la única que satisface simultáneamente la exigencia de estructura jerárquica eficiente (Árbol AVL), autonomía real entre las cuatro sedes sin puntos únicos de fallo en la lógica de negocio, bajo costo de red y recálculo exacto de rutas paso a paso sobre matriz de adyacencia.
+| RNF-01 | Desarrollo en C# aplicando programación orientada a objetos. | Técnico |
+| RNF-02 | Todas las estructuras de datos para colecciones son implementadas por el grupo (se permiten arreglos nativos como base). | Técnico |
+| RNF-03 | Prohibido usar `Sort()`, `OrderBy()` o equivalentes; los algoritmos de ordenamiento, búsqueda y recorrido son propios. | Técnico |
+| RNF-04 | La red de distribución se representa con un grafo ponderado implementado con matriz de adyacencia. | Técnico |
+| RNF-05 | Dijkstra propio, sin bibliotecas de grafos, ejecutado de nuevo tras cada entrega. | Técnico |
+| RNF-06 | Las cuatro sedes son instancias independientes, ejecutables en al menos dos computadoras conectadas por red. | Arquitectura |
+| RNF-07 | La comunicación entre sedes es solo por paso de mensajes (RabbitMQ); ninguna sede accede a los datos de otra. | Arquitectura |
+| RNF-08 | Persistencia en archivos locales; no se usan gestores de bases de datos. | Persistencia |
+| RNF-09 | Manejo de casos especiales: colecciones vacías, elementos inexistentes, duplicados y destinos inalcanzables. | Robustez |
+| RNF-10 | Separación entre interfaz, lógica de negocio, estructuras de datos y persistencia. | Calidad de código |
+| RNF-11 | Control de versiones con Git (ramas `main` y `development`), mínimo 5 commits significativos por integrante. | Proceso |
+| RNF-12 | Pruebas de estructuras, algoritmos, comunicación y persistencia, con casos normales y excepcionales. | Calidad |
+| RNF-13 | README con instrucciones de configuración, compilación y ejecución, y diagrama UML de clases. | Documentación |
+| RNF-14 | Salud y seguridad pública: el sistema no maneja datos personales sensibles. Se validan todas las entradas de la interfaz y del backend para evitar datos corruptos y despachos sin ruta o sin stock. | Salud y seguridad |
+| RNF-15 | Costo total de la vida: se usan solo herramientas gratuitas (.NET, RabbitMQ, Git, HTML/CSS/JS puros); sin licencias ni base de datos. | Costo |
+| RNF-16 | Carbono neto cero: el consolidar entregas en un recorrido y elegir siempre el destino más cercano reduce el tiempo de traslado, y por tanto el consumo de combustible. La web liviana y sin frameworks reduce el consumo de recursos de cómputo. | Ambiental |
+| RNF-17 | Recursos: el sistema corre en computadoras comunes; la web no requiere compilación ni dependencias externas. | Recursos |
+| RNF-18 | Cultural y social: interfaz en español, precios en colones (₡), formato de fecha de Costa Rica; usable por dependientes sin formación técnica, con mensajes de error claros. | Cultural / social |
 
 ---
 
-## 3. Diseño de la solución seleccionada (DI3)
+## 2. Propuestas de solución (DI2)
 
-### 3.1 Arquitectura interna de cada sede
+El enunciado pide al menos dos soluciones diferenciables para un aspecto del proyecto. Se presentan dos aspectos: el Aspecto A (estructura jerárquica del catálogo) y el Aspecto B (capa web).
 
-Cada proceso `ConviTEC` levanta cinco capas desacopladas con inyección de transporte (`TransporteRabbit` en producción y `TransporteMemoria` en pruebas automatizadas):
+### 2.1 Aspecto A: estructura jerárquica del catálogo local
 
-```mermaid
-flowchart TB
-    UI["Interfaz Web (HTML / CSS / JS sin dependencias)"] <-->|"HTTP JSON"| HTTP["ServidorHttp + ApiSede"]
-    HTTP --> CU1["CoordinadorPedidos"]
-    HTTP --> CU2["ServicioEntregas"]
-    CU1 --> MSG["ServicioMensajeria + ProtocoloReserva"]
-    CU1 --> PED["ServicioPedidos (AVL + Lista Doble)"]
-    CU1 --> GRF["ServicioGrafoDistribucion + MotorDijkstra"]
-    CU2 --> PED
-    CU2 --> EST["ServicioEstadisticasSede (Lista Doble + MergeSort)"]
-    CU2 --> GRF
-    MSG --> INV["InventarioLocal (Árbol AVL)"]
-    MSG --> CAT["CatalogoGlobal (Árbol AVL)"]
-    MSG --> TR["GestorConexionRabbitMQ (Cliente TCP AMQP 0-9-1)"]
-    INV <--> FS[("Archivos JSON por sede<br/>data/sede_XXX/")]
-    PED <--> FS
-    EST <--> FS
+Necesidad: consultas rápidas por código de producto, inserción de productos nuevos y recorridos ordenados (RF-01, RF-02, RF-03, RNF-02, RNF-03).
+
+- **Solución A1: árbol AVL por código de producto.** Árbol binario de búsqueda autobalanceado con rotaciones. Búsqueda, inserción y eliminación en `O(log n)` garantizado.
+
+```text
+        P006
+       /    \
+    P003    P009
+    /  \      \
+ P001 P004    P012
 ```
 
-### 3.2 Justificación de estructuras de datos y algoritmos
+- **Solución A2: árbol general por categorías.** La raíz es el catálogo, los hijos son las categorías (Bebidas, Snacks, Lácteos...) y las hojas son los productos. Una búsqueda por código recorre categorías y luego productos.
 
-1. **`ArbolAVL<TValor>` (`InventarioLocal`, `CatalogoGlobal`, `ServicioPedidos`)**: garantiza altura acotada por $1.44 \log_2(n+2)$ mediante rotaciones simples y dobles (LL, RR, LR, RL), evitando la degeneración $O(n)$ de un ABB común cuando los códigos de producto (`P001`, `P002`, ...) o de pedido (`PED-SJO-0001`, ...) llegan ya ordenados de forma secuencial desde disco. Además, el recorrido in-orden entrega listados alfabéticos sin costo adicional de ordenamiento.
-2. **`ListaDoblementeEnlazada<T>` (`ServicioPedidos`, `ServicioEstadisticasSede`)**: mantiene la cola de pedidos pendientes permitiendo inserción al final en $O(1)$ y extracción directa del pedido elegido por Dijkstra en cualquier posición sin desplazar arreglos.
-3. **`GrafoMatrizAdyacencia` + `MotorDijkstra`**: representa los 13 nodos y 15 rutas bidireccionales en una matriz `int[,]` con consulta de peso $O(1)$ y cálculo de caminos mínimos en $O(V^2)$, ideal para grafos logísticos regionales densos o medianos y capaz de detectar componentes desconectados (`Liberia`–`Cañas` frente al resto del país).
-4. **`OrdenadorMergeSort`**: algoritmo estable $O(n \log n)$ implementado desde cero para ordenar el ranking del producto estrella (mayor ingreso primero) y los peores pedidos (menor rendimiento $\text{Monto}/\text{Tiempo}$ primero), preservando el orden cronológico en empates.
+```text
+Catálogo
+├── Bebidas  → P001, P002, P003
+├── Snacks   → P004, P005, P006
+└── Lácteos  → P009, P010
+```
 
-### 3.3 Protocolo transaccional de reservas y manejo de fallos
+- **Solución A3 (opcional): Trie por nombre.** Cada nivel es un carácter del nombre; permite autocompletar y búsqueda por prefijo en `O(L)`, donde `L` es la longitud del texto, pero consume más memoria.
 
-1. **Planificación**: la sede origen cubre primero todo lo posible con su `InventarioLocal` (reduciendo mensajes de red) y reparte el faltante entre las demás sedes según su `CatalogoGlobal`.
-2. **Fase 1 (`RESERVAR_STOCK`)**: aparta temporalmente las unidades locales y envía solicitudes correlacionadas por `IdCorrelacion` a cada sede proveedora con un tiempo límite de 5 s.
-3. **Verificación de ruta**: ejecuta `MotorDijkstra` desde el nodo de la sede hasta el destino solicitado.
-4. **Fase 2 (`CONFIRMAR_RESERVA` o `LIBERAR_RESERVA`)**:
-   - Si todas las sedes aprobaron y la distancia es finita, confirma las reservas, descuenta existencias, emite `SYNC_INVENTARIO` por `fanout` y guarda el pedido como `Pendiente`.
-   - Si falta stock, expira el timeout o el destino es inalcanzable (por ejemplo, pedir en Liberia para entregar en Cartago), envía `LIBERAR_RESERVA` a todas las participantes, restaura el inventario local y registra el pedido como `Cancelado` con su explicación. Si una reserva tardía llega después de su liberación, el registro de *lápidas* la descarta; si una sede coordinadora muere a mitad de transacción, el TTL de 60 s libera automáticamente el stock en el proveedor.
+### 2.2 Aspecto B: capa web de la interfaz
+
+Necesidad: que los dependientes consulten inventarios y pedidos, registren pedidos y vean las entregas (RF-20). El profesor indicó que basta una página web y que el REST API no importa mucho.
+
+- **Solución B1: HTML, CSS y JavaScript puros servidos por el backend C#.** Una sola página con navegación por secciones. Toda la comunicación con el backend pasa por un único objeto `Api` en `datos.js`; las pantallas solo dibujan.
+
+```text
+Navegador ──HTML/JS──► Backend C# de la sede ──► Archivos locales
+  (web/)   fetch JSON          └──► RabbitMQ ──► otras sedes
+```
+
+- **Solución B2: SPA con un framework (por ejemplo React) y un servidor de desarrollo separado.** Interfaz basada en componentes, con su propia compilación y su propio servidor, que habla con el backend por una API REST completa (con CORS).
+
+```text
+Navegador ──► Servidor Node (React) ──REST──► Backend C# ──► Archivos / RabbitMQ
+```
+
+- **Solución B3 (opcional): vistas del servidor (Razor/MVC).** El backend genera el HTML. Evita JavaScript, pero acopla la interfaz al proyecto C# y exige cambiar el tipo del proyecto.
 
 ---
 
-## 4. Validación del diseño final (DI4)
+## 3. Comparativa de las propuestas
 
-El diseño se validó contra todos los requerimientos funcionales, no funcionales y criterios del atributo de diseño mediante pruebas automatizadas reproducibles y pruebas de integración entre sedes:
+Escala: 1 (malo) a 5 (muy bueno).
 
-| Suite / Verificación | Comando | Cobertura validada | Resultado |
+### 3.1 Aspecto A: catálogo
+
+| Criterio | A1 AVL | A2 Árbol por categorías | A3 Trie |
 |---|---|---|---|
-| **Estructuras, AVL, inventario y analítica** | `dotnet run -- --prueba-inventario` | Rotaciones AVL (LL, RR, LR, RL) ante carga secuencial, reservas/reversiones por pedido, persistencia JSON, `MergeSort`, producto estrella y peores pedidos. | **12 / 12 pruebas superadas** |
-| **Grafo y ruteo Dijkstra** | `dotnet run -- --test-dijkstra` | Carga de `data/rutas.json` (13 vértices, 15 rutas), caminos óptimos multi-tramo y aislamiento de Guanacaste (`Liberia`/`Cañas` hacia el Valle Central = inalcanzable). | **5 / 5 pruebas superadas** |
-| **Mensajería, concurrencia y tolerancia a fallos** | `dotnet run -- --prueba-mensajeria` | Sincronización `Snapshot`/`Delta`, préstamos multi-sede, rechazo por falta de stock, timeout por sede caída, lápidas y expiración TTL de reservas huérfanas. | **24 / 24 pruebas superadas** |
-| **Integración completa de 4 sedes, API HTTP y casos borde** | `dotnet run -- --prueba-api` | 4 instancias completas HTTP, matriz 13×13 (169 pares), préstamo en 4 sedes simultáneas, carrera concurrente sin sobreventa, consolidación Dijkstra, timeout por sede caída, reinicio en frío desde disco, path traversal y CORS. | **81 / 81 verificaciones superadas** |
-| **Suite completa consolidada** | `dotnet run -- --prueba-todo` | Ejecución unificada de las 4 suites anteriores en Windows y Linux. | **122 / 122 verificaciones superadas** |
+| Búsqueda por código (RF-01, RF-02) | 5 | 3 | 3 |
+| Inserción de productos nuevos (RF-03) | 4 | 5 | 3 |
+| Recorrido ordenado sin Sort (RNF-03) | 5 | 3 | 4 |
+| Complejidad garantizada | 5 (`O(log n)`) | 3 (depende de las categorías) | 4 (`O(L)`) |
+| Simplicidad de implementación | 3 | 4 | 3 |
+| Consumo de memoria | 5 | 5 | 2 |
+| **Total** | **27** | **23** | **19** |
 
-### Validación de consideraciones de ingeniería (DI4)
+### 3.2 Aspecto B: capa web
 
-- **Salud y seguridad pública (`RNF-04`)**: comprobado en `PruebasApi` y en la interfaz web que ningún pedido hacia un destino sin conexión vial (como `Liberia (Sede) → Cartago`) ni con stock insuficiente llega a despacharse, restaurando el 100 % de las unidades reservadas en todas las sedes.
-- **Carbono neto cero y uso eficiente de recursos (`RNF-05`, `RNF-06`)**: verificado en `ServicioEntregas` que múltiples pedidos con el mismo destino se liquidan en un solo viaje sumando una única vez los minutos del tramo, y que el vehículo continúa su ruta desde la última entrega sin regresar innecesariamente a la sede tras cada parada.
-- **Adecuación cultural, social y operativa (`RNF-07`, `RNF-02`)**: validado el despliegue multi-computadora mediante `configurar_red.ps1`, `iniciar_sedes.ps1` e `iniciar_sedes.sh`, con interfaz web completa en español y persistencia independiente por sede en `data/sede_LIB`, `data/sede_ALA`, `data/sede_SJO` y `data/sede_LIM`.
+| Criterio | B1 HTML/JS puro | B2 SPA con framework | B3 Razor/MVC |
+|---|---|---|---|
+| Cumple lo pedido por el profesor (solo una página web) | 5 | 3 | 4 |
+| Simplicidad de configuración (RNF-15, RNF-17) | 5 | 2 | 3 |
+| Independencia del código del backend (RNF-10) | 5 | 4 | 2 |
+| Facilidad de ejecutar en varias computadoras (RNF-06) | 5 | 2 | 4 |
+| Consumo de recursos (RNF-16) | 5 | 3 | 4 |
+| Facilidad de mantenimiento y explicación en defensa | 4 | 3 | 3 |
+| **Total** | **29** | **17** | **20** |
+
+---
+
+## 4. Solución seleccionada
+
+- **Aspecto A:** se seleccionó el **árbol AVL** (`ArbolAVL.cs`). Justificación: búsqueda, inserción y eliminación en `O(log n)` garantizado, recorrido en orden sin usar ordenamiento nativo, y menor consumo de memoria que el Trie.
+- **Aspecto B:** se seleccionó **B1, HTML/CSS/JavaScript puros**. Justificación: es lo que pidió el profesor, no requiere herramientas de compilación, no cambia el tipo del proyecto C# de los compañeros, y cada sede se abre desde un navegador en cualquier computadora de la red.
+
+---
+
+## 5. Diseño de la solución seleccionada (DI3)
+
+### 5.1 Arquitectura general
+
+Cuatro sedes independientes (Liberia, Alajuela, San José y Limón). Cada una tiene su frontend web, su backend en C# y sus archivos locales. Los backends se comunican solo por RabbitMQ.
+
+```text
+ SEDE LIB      SEDE ALA      SEDE SJO      SEDE LIM
+  [web]         [web]         [web]         [web]
+    │             │             │             │
+[backend]     [backend]     [backend]     [backend]
+    │             │             │             │
+[archivos]    [archivos]    [archivos]    [archivos]
+    └─────────────┴──── RabbitMQ ─────────────┘
+```
+
+### 5.2 Capa web
+
+Archivos en la carpeta `web/`:
+- `index.html`: estructura de la página (barra superior, menú lateral, área de contenido).
+- `estilos.css`: estilos.
+- `datos.js`: objeto `Api` con todas las operaciones (inventario, catálogo, pedidos, entregas, unidades). Es el único punto de contacto con el backend.
+- `app.js`: pantallas y navegación. Cada pantalla es una función que pide datos a `Api` y dibuja el resultado.
+
+Pantallas: inventario local, catálogo global, pedidos pendientes, historial de pedidos, historial de ventas, producto estrella, peores pedidos, realizar pedido, entregas y recorrido, y agregar unidades.
+
+Decisiones de diseño:
+- Separación por capas: si el backend cambia, solo se modifica `datos.js`; las pantallas no cambian.
+- Sin `.sort()`: la interfaz no usa ordenamiento nativo de JavaScript; el ranking de producto estrella y los peores pedidos se reciben ya ordenados desde el backend (`OrdenadorMergeSort`), cumpliendo RNF-03.
+- Rechazos de negocio (sin existencias, sin ruta) se muestran como mensajes explicativos en pantalla, no como errores técnicos.
+- Validación de entradas en la interfaz: destino obligatorio, cantidades enteras mayores a cero, producto existente.
+- Cada sede ve solo sus datos: la web de una sede solo habla con el backend de esa sede; el catálogo global se obtiene de la copia local sincronizada por mensajes.
+
+### 5.3 Estructuras de datos y algoritmos del backend
+
+| Componente | Estructura / algoritmo | Archivo | Justificación y complejidad |
+|---|---|---|---|
+| Catálogo local y global | Árbol AVL | `ArbolAVL.cs`, `InventarioLocal.cs`, `CatalogoGlobal.cs` | Árbol binario de búsqueda autobalanceado mediante rotaciones simples y dobles. Garantiza búsqueda, inserción y eliminación por código de producto en `O(log n)` y permite obtener listados ordenados mediante recorrido in-order en `O(n)` sin usar `Sort()`. |
+| Colecciones generales | Arreglo dinámico, lista doble y cola | `Estructuras.cs` | Implementaciones propias basadas únicamente en arreglos nativos y nodos propios. El arreglo dinámico ofrece acceso indexado en `O(1)` e inserción amortizada en `O(1)`; la lista doble y la cola permiten inserción y eliminación en extremos en `O(1)` para historiales y recorridos. |
+| Ordenamiento y analítica | MergeSort propio | `InventarioAnalitica.cs` | Algoritmo de ordenamiento estable implementado desde cero en `O(n log n)` para clasificar el producto estrella y los peores pedidos cumpliendo la restricción RNF-03. |
+| Grafo de distribución | Matriz de adyacencia y BFS | `GrafoDijkstra.cs`, `ServicioGrafoDistribucion.cs` | Representa las rutas y tiempos de traslado en minutos cargados desde `data/rutas.json`. Permite consultar el peso de cualquier arista directa en `O(1)` con espacio `O(V²)` y validar alcanzabilidad con BFS. |
+| Camino más corto | Dijkstra | `MotorDijkstra.cs`, `ResultadoDijkstra.cs` | Calcula las rutas de tiempo mínimo desde la sede o ubicación actual hacia cada destino sin bibliotecas externas en `O(V²)`. Se recalcula dinámicamente tras cada entrega en `ServicioEntregas.cs`. |
+| Pedidos pendientes e historial | Árbol AVL y lista doblemente enlazada | `ServicioPedidos.cs`, `ServicioEntregas.cs`, `InventarioAnalitica.cs` | El Árbol AVL indexa el historial de pedidos por `IdPedido` en `O(log n)`, mientras la lista doblemente enlazada gestiona los pedidos pendientes y el historial de ventas por sede sin depender de colecciones estándar. |
+| Mensajería | Cliente nativo AMQP 0-9-1, topología de colas | `Mensajeria.cs`, `ServicioMensajeria.cs` | Implementa la comunicación asíncrona entre las 4 sedes independientes mediante colas locales (`convitec.cola.<SEDE>`), sincronizando snapshots globales por `fanout` y enviando solicitudes de reserva por enrutamiento directo. |
+| Reservas de inventario | Protocolo de reserva, confirmación y liberación | `ProtocoloReserva.cs`, `ServicioMensajeria.cs` | Coordina reservas temporales entre sedes remotas con correlación de mensajes (`IdCorrelacion`), timeout y expiración (TTL). Si alguna sede no tiene existencias o no existe ruta válida, ejecuta rollback liberando las reservas previas antes de confirmar. |
+| Persistencia | Archivos JSON por sede | `Json.cs`, carpeta `data/` | Lee y escribe el estado de inventario, pedidos y ventas de cada sede (`data/sede_<CODIGO>/`) en disco sin gestores de bases de datos ni librerías externas de serialización, reconstruyendo el Árbol AVL al iniciar. |
+
+### 5.4 Flujo de un pedido
+
+1. El dependiente elige productos, cantidades y destino en la web.
+2. El backend valida entradas y busca qué sedes pueden suministrar cada producto.
+3. Por cada producto de otra sede se envía un mensaje de reserva; esa sede autoriza y descuenta temporalmente.
+4. Se verifica que exista ruta de la sede receptora al destino (Dijkstra/BFS sobre el grafo).
+5. Si no hay existencias o no hay ruta: se cancela todo y se envían mensajes de liberación.
+6. Si todo es correcto: se confirman las reservas, se rebajan inventarios, se sincroniza el inventario global y el pedido pasa a pendientes.
+
+### 5.5 Flujo de una entrega
+
+1. Inicia en la sede que administra los pedidos.
+2. Dijkstra calcula el tiempo mínimo a cada destino pendiente.
+3. Se elige el destino de menor tiempo y se entregan todos los pedidos de ese destino.
+4. La ubicación actual pasa a ser ese destino y se vuelve a ejecutar Dijkstra.
+5. Se repite hasta entregar todo lo alcanzable y se registra el tiempo total.
+
+Nota: este procedimiento (vecino más cercano) no garantiza el recorrido global más corto, como indica el enunciado.
+
+---
+
+## 6. Validación del diseño final (DI4)
+
+| Requisito | Cómo se valida | Resultado |
+|---|---|---|
+| RF-01, RF-02 | Pantallas de inventario local y catálogo global; los totales coinciden con la suma por sede | Cumplido. Validado tanto en pruebas automatizadas (`PruebasApi`) como en ejecución real entre las 4 sedes. |
+| RF-03 | Agregar unidades a un producto existente, a uno nuevo para la sede y con entradas inválidas (vacío, 0, negativo, decimal) | Cumplido. El Árbol AVL actualiza el stock local y propaga el cambio por RabbitMQ (`SYNC_INVENTARIO`) al instante. |
+| RF-06 a RF-09 | Pedido válido, pedido sin existencias y pedido con destino inalcanzable (Liberia a Heredia, San José a Cañas) | Cumplido. El coordinador reserva stock remoto cuando hay ruta válida y rechaza con explicación clara liberando reservas cuando el destino es inalcanzable o falta stock. |
+| RF-15, RF-16 | Pedidos a Cartago, Heredia, Cartago, Guápiles y Paraíso desde San José: tramos de 20, 65, 15 y 125 minutos, total 225 | Cumplido. Validado en `PruebasDijkstra` y en entregas reales (ej. Limón → Turrialba → Paraíso → Cartago → San José, 180 min). |
+| RF-17 a RF-19 | Las entregas aparecen en ventas, producto estrella y peores pedidos | Cumplido. Validado en `InventarioAnalitica.cs` y visualizado correctamente en las tablas de analítica de la interfaz web. |
+| RNF-03 | Revisión del código y compilación estricta con `run.sh` (bloquea `System.Collections*.dll`, `System.Linq*.dll` y `System.Text.Json.dll`) | Cumplido. Todas las colecciones y algoritmos de ordenamiento/búsqueda son implementaciones propias del equipo. |
+| RNF-06, RNF-07 | Ejecutar las 4 sedes en 2 computadoras y comprobar que solo se comunican por RabbitMQ | Cumplido. Verificada la sincronización de inventario en tiempo real y el procesamiento de pedidos cruzados entre ambas computadoras por red local. |
+| RNF-08, RF-21 | Cerrar y reiniciar cada sede y comprobar que los datos se recuperan | Cumplido. Cada sede reconstruye su Árbol AVL e historiales desde sus archivos JSON locales al arrancar. |
+| RNF-14 a RNF-18 | Entradas validadas; interfaz en español y colones; mensajes de error claros; sin licencias | Cumplido. Sistema completo en español, sin dependencias comerciales ni frameworks pesados. |
+
+---
+
+## 7. Pruebas documentadas y ejecutadas por el equipo
+
+Todas las suites se ejecutan de forma unificada con `dotnet run -- --prueba-todo` o `./run.sh --prueba-todo` (**122/122** verificaciones superadas):
+
+- **Estructuras y analítica (`--prueba-inventario`, 12/12):** colección vacía, elemento inexistente, valores duplicados, rotaciones AVL, eliminación balanceada, reservas/reversiones, `MergeSort`, producto estrella, peores pedidos y persistencia.
+- **Algoritmos de grafo (`--test-dijkstra`, 5/5):** Dijkstra con destino inalcanzable (Guanacaste aislado), origen igual a destino y rutas óptimas multi-tramo.
+- **Mensajería (`--prueba-mensajeria`, 24/24):** sede caída, timeout, mensaje desordenado, lápidas, expiración TTL y liberación completa de reservas.
+- **Integración completa y persistencia (`--prueba-api`, 81/81):** 4 sedes con API HTTP real, matriz 13×13, pedidos multi-sede con cancelación completa, concurrencia sin sobreventa, entregas iterativas y recarga desde disco al reiniciar.
+
+---
+
+## 8. README.md
+
+Contenido incluido en el archivo `README.md` del repositorio:
+- Descripción breve del proyecto y de las cuatro sedes.
+- Requisitos previos: .NET 8.0+, RabbitMQ, navegador.
+- Configuración de RabbitMQ (host, puerto, usuario).
+- Compilación: `dotnet build` o `./run.sh`.
+- Ejecución de cada sede, con los argumentos de `Program.cs`: `--sede=LIB|ALA|SJO|LIM --puerto=5001 --rabbitHost=localhost --rabbitPuerto=5672 --rabbitUser=guest --rabbitPass=guest --dataDir=data` (y los scripts `iniciar_sedes.ps1` / `iniciar_sedes.sh`).
+- Ejecución en dos computadoras: dónde va RabbitMQ y qué IP usa cada sede (`DESPLIEGUE.md` y `configurar_red.ps1`).
+- Cómo abrir la web de cada sede en el navegador.
+- Estructura de carpetas y archivos de datos (`data/`, `rutas.json`).
+- Cómo correr las pruebas (`--prueba-todo`).
+- Diagrama UML de clases y diagrama de secuencia del protocolo de reservas.
+
+---
+
+## 9. Diagrama UML de clases
+
+```mermaid
+classDiagram
+    class Program {
+        +Main(string[] args) int
+    }
+    class SedeConfig {
+        +string CodigoSede
+        +string NombreSede
+        +string UbicacionGrafo
+        +int PuertoHttp
+        +string RabbitHost
+        +int RabbitPuerto
+        +DesdeArgs(string[] args) SedeConfig
+    }
+    class AplicacionSede {
+        +InventarioLocal Inventario
+        +ServicioPedidos Pedidos
+        +ServicioEstadisticasSede Estadisticas
+        +ServicioGrafoDistribucion Grafo
+        +ServicioMensajeria Mensajeria
+        +CoordinadorPedidos Coordinador
+        +ServicioEntregas Entregas
+        +ApiSede Api
+        +ServidorHttp Http
+        +CrearConRabbit(SedeConfig, Action) AplicacionSede
+    }
+    class ServidorHttp {
+        +Iniciar() bool
+        +Detener() void
+    }
+    class ApiSede {
+        +ManejarAsync(SolicitudHttp) Task~RespuestaHttp~
+    }
+    class CoordinadorPedidos {
+        +CrearPedidoAsync(SolicitudPedido) Task~ResultadoCrearPedido~
+    }
+    class ServicioEntregas {
+        +ObtenerSiguiente() SiguienteEntrega
+        +EntregarSiguienteParada() ResultadoPasoEntrega
+        +Completar(string idPedido) ResultadoEntrega
+        +ReiniciarRecorrido() void
+    }
+    class ServicioPedidos {
+        -ArbolAVL~Pedido~ _historial
+        -ListaDoblementeEnlazada~Pedido~ _pendientes
+        +Registrar(Pedido) Pedido
+        +ObtenerPendientes() Pedido[]
+        +MarcarEntregado(string, int) bool
+    }
+    class InventarioLocal {
+        -ArbolAVL~ItemInventario~ _arbol
+        +IncorporarStock(Producto, int) ItemInventario
+        +IntentarReservar(string, int, out string) bool
+        +ConfirmarReserva(string, int) bool
+        +LiberarReserva(string, int) bool
+        +ObtenerSnapshot() ItemInventario[]
+    }
+    class CatalogoGlobal {
+        -ArbolAVL~EntradaCatalogo~ _remoto
+        +AplicarSync(string, PayloadSync) bool
+        +ObtenerCatalogo(ItemInventario[]) EntradaCatalogo[]
+    }
+    class ServicioEstadisticasSede {
+        -ListaDoblementeEnlazada~Venta~ _ventas
+        +RegistrarVentaEntregada(Pedido, int) Venta
+        +ObtenerProductoEstrella() ResumenProductoEstrella
+        +ObtenerPeoresPedidos(int) Venta[]
+    }
+    class OrdenadorMergeSort {
+        +Ordenar~T~(T[], Func) void
+    }
+    class ArbolAVL~TValue~ {
+        +InsertarOActualizar(string, TValue) void
+        +IntentarBuscar(string, out TValue) bool
+        +Eliminar(string) bool
+        +RecorridoInOrden() TValue[]
+    }
+    class ArregloDinamico~T~ {
+        +Agregar(T) void
+        +QuitarEn(int) bool
+        +AArreglo() T[]
+    }
+    class ListaDoblementeEnlazada~T~ {
+        +AgregarFinal(T) void
+        +QuitarPrimero() T
+        +Eliminar(Func) bool
+    }
+    class Cola~T~ {
+        +Encolar(T) void
+        +Desencolar() T
+    }
+    class ServicioGrafoDistribucion {
+        -GrafoMatrizAdyacencia _grafo
+        +ObtenerDestinosValidos(string) string[]
+        +EsDestinoValido(string, string) bool
+    }
+    class GrafoMatrizAdyacencia {
+        -int[,] _matrizPesos
+        -string[,] _matrizRutas
+        +AgregarAristaBidireccional(...) void
+        +ObtenerPeso(int, int) int
+    }
+    class MotorDijkstra {
+        +Calcular(GrafoMatrizAdyacencia, string) ResultadoDijkstra
+    }
+    class ServicioMensajeria {
+        +SolicitarReservasAsync(...) Task~ResultadoReserva~
+        +PublicarSyncInventario(string[]) void
+        +SolicitarSnapshotATodas() void
+    }
+    class ITransporteMensajes {
+        <<interface>>
+        +PublicarFanout(SobreMensaje) bool
+        +PublicarASede(string, SobreMensaje) bool
+    }
+    class TransporteRabbit
+    class GestorConexionRabbitMQ {
+        +IntentarConectar(int) bool
+        +PublicarFanout(SobreMensaje) bool
+        +PublicarASede(string, SobreMensaje) bool
+    }
+    class JsonEscritor
+    class JsonNodo {
+        +IntentarParsear(string, out JsonNodo) bool
+    }
+
+    Program --> SedeConfig
+    Program --> AplicacionSede
+    AplicacionSede --> ServidorHttp
+    AplicacionSede --> ApiSede
+    AplicacionSede --> ServicioMensajeria
+    ServidorHttp --> ApiSede
+    ApiSede --> CoordinadorPedidos
+    ApiSede --> ServicioEntregas
+    ApiSede --> InventarioLocal
+    ApiSede --> ServicioEstadisticasSede
+    CoordinadorPedidos --> ServicioMensajeria
+    CoordinadorPedidos --> ServicioPedidos
+    CoordinadorPedidos --> ServicioGrafoDistribucion
+    ServicioEntregas --> ServicioPedidos
+    ServicioEntregas --> ServicioEstadisticasSede
+    ServicioEntregas --> MotorDijkstra
+    ServicioPedidos --> ArbolAVL
+    ServicioPedidos --> ListaDoblementeEnlazada
+    InventarioLocal --> ArbolAVL
+    CatalogoGlobal --> ArbolAVL
+    ServicioEstadisticasSede --> ListaDoblementeEnlazada
+    ServicioEstadisticasSede --> ArbolAVL
+    ServicioEstadisticasSede --> OrdenadorMergeSort
+    Cola --> ListaDoblementeEnlazada
+    ServicioGrafoDistribucion --> GrafoMatrizAdyacencia
+    ServicioGrafoDistribucion --> Cola
+    MotorDijkstra --> GrafoMatrizAdyacencia
+    ServicioMensajeria --> InventarioLocal
+    ServicioMensajeria --> CatalogoGlobal
+    ServicioMensajeria --> ITransporteMensajes
+    ITransporteMensajes <|.. TransporteRabbit
+    TransporteRabbit --> GestorConexionRabbitMQ
+    InventarioLocal ..> JsonEscritor : persiste
+    InventarioLocal ..> JsonNodo : carga
+```
